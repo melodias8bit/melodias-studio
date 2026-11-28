@@ -710,6 +710,11 @@ pub fn extract_short_audio(audio: &Path, out: &Path, start: f64, sec: f64) -> Re
 /// dark bands top and bottom, waveform, and channel titles with a border and
 /// shadow so they read over bright stills. The overlay title is shortened to
 /// the part before " - " and wrapped to two lines so it never clips.
+/// No video fades on purpose: every frame stays bright so any frame YouTube
+/// or TikTok picks as poster shows the artwork. The audio keeps its own
+/// short fades in `extract_short_audio`. `focus` (0.0 left to 1.0 right,
+/// 0.5 centered) shifts the horizontal crop and the zoom point, so an
+/// off-center character can own the frame instead of the center crop.
 /// Deterministic ffmpeg only.
 pub fn assemble_short(
     image: &Path,
@@ -717,11 +722,11 @@ pub fn assemble_short(
     out: &Path,
     title: &str,
     subtitle: &str,
+    focus: f64,
 ) -> Result<()> {
     const W: u32 = 1080;
     const H: u32 = 1920;
     let total = duration_secs(short_audio)?;
-    let fade_out_start = (total - 5.0).max(0.0);
     let (font_bold, font_regular) = short_fonts();
     // The full YouTube title ("Name - description") never fits one 1080 px
     // line, so the overlay keeps the name and wraps it to two lines at most.
@@ -765,14 +770,14 @@ pub fn assemble_short(
     let subtitle = escape_drawtext(subtitle);
     let footer = "full track on YouTube - melodias8bit".to_string();
     let graph = format!(
-        "[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},\
-         zoompan=z='min(zoom+0.0006,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps=30,\
+        "[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}:x=(in_w-{W})*{focus:.3}:y=(in_h-{H})/2,\
+         zoompan=z='min(zoom+0.0006,1.15)':x='(iw-iw/zoom)*{focus:.3}':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps=30,\
          drawbox=y=0:w=iw:h=520:color=black@0.55:t=fill,\
          drawbox=y=ih-460:w=iw:h=460:color=black@0.55:t=fill[bg];\
          [1:a]asplit=2[aout][awave];\
          [awave]showwaves=s={W}x220:mode=cline:rate=30:colors=0x56d4dd,format=rgba,colorchannelmixer=aa=0.6[wave];\
          [bg][wave]overlay=0:H-h-180:format=auto,\
-         fade=t=in:st=0:d=0.8,fade=t=out:st={fade_out_start:.3}:d=5,format=yuv420p,\
+         format=yuv420p,\
          {title_filters},\
          drawtext=fontfile={font_regular}:text='{subtitle}':fontcolor=#ffe9a8:fontsize=36:borderw=1:bordercolor=black@0.9:shadowcolor=black@0.9:shadowx=2:shadowy=2:x=(w-text_w)/2:y=330,\
          drawtext=fontfile={font_regular}:text='{footer}':fontcolor=white:fontsize=30:borderw=1:bordercolor=black@0.9:shadowcolor=black@0.9:shadowx=2:shadowy=2:x=(w-text_w)/2:y=h-120[v]"

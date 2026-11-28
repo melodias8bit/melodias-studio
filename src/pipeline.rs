@@ -505,6 +505,9 @@ fn run(
         let youtube_file = root.join("youtube.txt");
         std::fs::write(&youtube_file, &youtube.description)
             .context("saving the YouTube description")?;
+        let tags_file = root.join("tags.txt");
+        std::fs::write(&tags_file, youtube::tags_line(&youtube.hashtags))
+            .context("saving the YouTube tags")?;
         log(
             tx,
             format!("youtube: {} ({})", youtube.title, youtube_file.display()),
@@ -557,6 +560,7 @@ fn run(
                 "description": &youtube.description,
                 "hashtags": &youtube.hashtags,
                 "file": youtube_file.display().to_string(),
+                "tags": tags_file.display().to_string(),
             },
             "retry": {
                 "rounds": rounds,
