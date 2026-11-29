@@ -8,41 +8,74 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::assembly::{Chosen, Preset};
 use crate::config::Config;
 use crate::media;
 
 pub struct Rendered {
     pub file: PathBuf,
     pub renderer: &'static str,
-    pub particles: String,
+    pub chosen: Chosen,
+}
+
+impl Rendered {
+    /// The `video` object written to `meta.json`, additive to the old keys.
+    pub fn meta(&self, width: u32, height: u32) -> serde_json::Value {
+        serde_json::json!({
+            "file": self.file.display().to_string(),
+            "size": format!("{width}x{height}"),
+            "renderer": self.renderer,
+            "particles": self.chosen.preset.particles,
+            "preset": self.chosen.preset.name,
+            "preset_reason": self.chosen.reason,
+            "zoom": self.chosen.preset.zoom.name(),
+            "waveform": self.chosen.preset.waveform.name(),
+        })
+    }
+
+    /// Updates an existing `meta.json` value without dropping keys such as
+    /// `video.short` that another command may have written.
+    pub fn apply_meta(&self, meta: &mut serde_json::Value, width: u32, height: u32) {
+        if !meta["video"].is_object() {
+            meta["video"] = serde_json::json!({});
+        }
+        if let (Some(target), serde_json::Value::Object(source)) =
+            (meta["video"].as_object_mut(), self.meta(width, height))
+        {
+            for (key, value) in source {
+                target.insert(key, value);
+            }
+        }
+    }
 }
 
 /// Checks the renderer before the GPU work starts, so a missing Remotion
 /// project does not waste a whole run.
-pub fn preflight(cfg: &Config) -> Result<()> {
+pub fn preflight(cfg: &Config, chosen: &Chosen) -> Result<()> {
     if renderer(cfg)? == "ffmpeg" {
         return Ok(());
     }
-    check_remotion(cfg, particles_value(&cfg.video_particles)?)
+    check_remotion(cfg, chosen.preset.particles)
 }
 
 pub fn render(
     cfg: &Config,
+    chosen: &Chosen,
     image: &Path,
     audio: &Path,
     dir: &Path,
     log: &mut dyn FnMut(&str),
 ) -> Result<Rendered> {
     if renderer(cfg)? == "ffmpeg" {
-        let file = media::assemble_video(cfg, image, audio, dir)?;
+        let file = media::assemble_video(cfg, chosen.preset, image, audio, dir)?;
         return Ok(Rendered {
             file,
             renderer: "ffmpeg",
-            particles: String::new(),
+            chosen: chosen.clone(),
         });
     }
 
-    let particles = particles_value(&cfg.video_particles)?.to_string();
+    let particles = chosen.preset.particles;
     let output = dir.join("video.mp4");
     if output.is_file() {
         std::fs::copy(&output, dir.join("video-ffmpeg.mp4"))
@@ -53,9 +86,10 @@ pub fn render(
         std::fs::create_dir_all(parent)?;
     }
     log(&format!(
-        "remotion: rendering with particles={particles}, this takes about 12 minutes"
+        "remotion: rendering preset={} particles={particles}, this takes about 12 minutes",
+        chosen.preset.name
     ));
-    if let Err(error) = render_remotion(cfg, image, audio, &temp, log) {
+    if let Err(error) = render_remotion(cfg, chosen.preset, image, audio, &temp, log) {
         let _ = std::fs::remove_file(&temp);
         return Err(error);
     }
@@ -69,7 +103,7 @@ pub fn render(
     Ok(Rendered {
         file: output,
         renderer: "remotion",
-        particles,
+        chosen: chosen.clone(),
     })
 }
 
@@ -77,6 +111,7 @@ pub fn render(
 /// `VIDEO_RENDERER`.
 pub fn render_remotion(
     cfg: &Config,
+    preset: Preset,
     image: &Path,
     audio: &Path,
     output: &Path,
@@ -88,7 +123,7 @@ pub fn render_remotion(
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let particles = particles_value(&cfg.video_particles)?;
+    let particles = preset.particles;
     check_remotion(cfg, particles)?;
     let project = project_dir(cfg);
     let current = project.join("public").join("current");
@@ -100,6 +135,7 @@ pub fn render_remotion(
         &current.join("waveform.mp4"),
         cfg.video_width,
         cfg.video_height,
+        preset.waveform,
     )
     .context("rendering the waveform overlay")?;
     let duration = media::duration_secs(audio)?;
@@ -110,11 +146,13 @@ pub fn render_remotion(
             "durationSec": duration,
             "channel": "melodias8bit",
             "particles": particles,
+            "zoomEnd": preset.zoom.remotion_end(),
         }))?,
     )?;
     log(&format!(
-        "remotion: rendering {} with particles={particles}",
-        output.display()
+        "remotion: rendering {} with preset={} particles={particles}",
+        output.display(),
+        preset.name
     ));
     let mut cmd = Command::new("pnpm");
     cmd.current_dir(&project)
@@ -164,15 +202,6 @@ fn renderer(cfg: &Config) -> Result<&str> {
         Ok("remotion")
     } else {
         bail!("VIDEO_RENDERER must be remotion or ffmpeg, got {value}");
-    }
-}
-
-pub fn particles_value(value: &str) -> Result<&'static str> {
-    match value.trim().to_ascii_lowercase().as_str() {
-        "" | "both" => Ok("both"),
-        "bokeh" => Ok("bokeh"),
-        "sparks" => Ok("sparks"),
-        other => bail!("VIDEO_PARTICLES must be both, bokeh or sparks, got {other}"),
     }
 }
 

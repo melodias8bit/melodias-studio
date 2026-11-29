@@ -1,4 +1,5 @@
 mod app;
+mod assembly;
 mod backfill;
 mod banner;
 mod chip;
@@ -29,7 +30,7 @@ use pipeline::{Msg, State};
 
 const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe>     (headless)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
        melodias backfill [dir]   (score finished runs into the history database)\n       melodias dashboard        (local read-only charts over the database)
-       melodias export <runs-csv> <out-dir> (static overview from history CSV, no server)\n       melodias render <dir>     (produced video with Remotion)\n       melodias video <dir>      (fast video with ffmpeg)\n       melodias short <dir>      (vertical cut + captions with ffmpeg)\n       melodias refs fetch       (fill the reference library from a source)\n       melodias refs import      (import files or packs into the library)\n       melodias refs generate    (generate reference images with sd-server)
+       melodias export <runs-csv> <out-dir> (static overview from history CSV, no server)\n       melodias preset <vibe>    (resolve the assembly preset, no render)\n       melodias render <dir>     (produced video with Remotion)\n       melodias video <dir>      (fast video with ffmpeg)\n       melodias short <dir>      (vertical cut + captions with ffmpeg)\n       melodias refs fetch       (fill the reference library from a source)\n       melodias refs import      (import files or packs into the library)\n       melodias refs generate    (generate reference images with sd-server)
        melodias chip <url|file>  (experimental NES cover of a track)";
 
 fn main() -> io::Result<()> {
@@ -65,6 +66,9 @@ fn main() -> io::Result<()> {
     }
     if args.first().is_some_and(|arg| arg == "export") {
         return run_export(&args);
+    }
+    if args.first().is_some_and(|arg| arg == "preset") {
+        return run_preset(cfg, &args);
     }
     if args.first().is_some_and(|arg| arg == "render") {
         return run_render(cfg, &args);
@@ -622,6 +626,52 @@ fn run_judge(cfg: config::Config, args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
+/// Resolves the assembly preset for a vibe without touching a run directory.
+/// It uses the same precedence as the pipeline and the re-render commands.
+fn run_preset(cfg: config::Config, args: &[String]) -> io::Result<()> {
+    let [_, vibe] = args else {
+        eprintln!("usage: melodias preset <vibe>");
+        std::process::exit(2);
+    };
+    let chosen = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles, None)
+        .map_err(|error| io::Error::other(format!("{error:#}")))?;
+    let value = serde_json::json!({
+        "preset": chosen.preset.name,
+        "preset_reason": chosen.reason,
+        "particles": chosen.preset.particles,
+        "zoom": chosen.preset.zoom.name(),
+        "waveform": chosen.preset.waveform.name(),
+    });
+    println!("{}", serde_json::to_string_pretty(&value)?);
+    Ok(())
+}
+
+/// Reads the vibe and the stored preset from a finished run, so a re-render
+/// keeps the same look unless the environment or config overrides it.
+fn choose_for_dir(cfg: &config::Config, dir: &std::path::Path) -> io::Result<assembly::Chosen> {
+    let text = std::fs::read_to_string(dir.join("meta.json")).unwrap_or_default();
+    let meta: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let vibe = meta["vibe"].as_str().unwrap_or("");
+    let stored = meta["video"]["preset"].as_str();
+    assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles, stored)
+        .map_err(|error| io::Error::other(format!("{error:#}")))
+}
+
+fn save_video_meta(
+    dir: &std::path::Path,
+    rendered: &video::Rendered,
+    cfg: &config::Config,
+) -> io::Result<()> {
+    let meta_path = dir.join("meta.json");
+    if let Ok(text) = std::fs::read_to_string(&meta_path)
+        && let Ok(mut meta) = serde_json::from_str::<serde_json::Value>(&text)
+    {
+        rendered.apply_meta(&mut meta, cfg.video_width, cfg.video_height);
+        std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta)?)?;
+    }
+    Ok(())
+}
+
 /// Renders the produced video with the Remotion project: overlay clips, an
 /// audio-reactive waveform and a slow zoom. Slower than ffmpeg.
 fn run_render(cfg: config::Config, args: &[String]) -> io::Result<()> {
@@ -645,25 +695,23 @@ fn run_render(cfg: config::Config, args: &[String]) -> io::Result<()> {
         }
     }
     std::fs::create_dir_all(dir.join("work"))?;
+    let chosen = choose_for_dir(&cfg, &dir)?;
     let temp = dir.join("work").join("video-remotion.mp4");
-    video::render_remotion(&cfg, &image, &audio, &temp, &mut |line| println!("{line}"))
-        .map_err(|error| io::Error::other(format!("{error:#}")))?;
+    video::render_remotion(&cfg, chosen.preset, &image, &audio, &temp, &mut |line| {
+        println!("{line}")
+    })
+    .map_err(|error| io::Error::other(format!("{error:#}")))?;
     let output = dir.join("video.mp4");
     if output.is_file() {
         let _ = std::fs::copy(&output, dir.join("video-ffmpeg.mp4"));
     }
     std::fs::rename(&temp, &output)?;
-    let particles = video::particles_value(&cfg.video_particles)
-        .map_err(|error| io::Error::other(format!("{error:#}")))?;
-    let meta_path = dir.join("meta.json");
-    if let Ok(text) = std::fs::read_to_string(&meta_path)
-        && let Ok(mut meta) = serde_json::from_str::<serde_json::Value>(&text)
-    {
-        meta["video"]["renderer"] = serde_json::json!("remotion");
-        meta["video"]["particles"] = serde_json::json!(particles);
-        meta["video"]["file"] = serde_json::json!(output.display().to_string());
-        std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta)?)?;
-    }
+    let rendered = video::Rendered {
+        file: output.clone(),
+        renderer: "remotion",
+        chosen,
+    };
+    save_video_meta(&dir, &rendered, &cfg)?;
     println!("video: {}", output.display());
     Ok(())
 }
@@ -764,13 +812,12 @@ fn run_image(cfg: config::Config, args: &[String]) -> io::Result<()> {
 
     println!("image: {}", thumbnail.display());
     let audio = dir.join("audio.mp3");
-    let rendered = video::render(&cfg, &thumbnail, &audio, &dir, &mut |line| {
+    let chosen = choose_for_dir(&cfg, &dir)?;
+    let rendered = video::render(&cfg, &chosen, &thumbnail, &audio, &dir, &mut |line| {
         println!("{line}")
     })
     .map_err(|error| io::Error::other(format!("{error:#}")))?;
-    meta["video"]["file"] = serde_json::json!(rendered.file.display().to_string());
-    meta["video"]["renderer"] = serde_json::json!(rendered.renderer);
-    meta["video"]["particles"] = serde_json::json!(rendered.particles);
+    rendered.apply_meta(&mut meta, cfg.video_width, cfg.video_height);
     std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta)?)?;
     println!("video: {}", rendered.file.display());
     Ok(())
@@ -796,9 +843,16 @@ fn run_video(cfg: config::Config, args: &[String]) -> io::Result<()> {
             std::process::exit(2);
         }
     }
-    let video = media::assemble_video(&cfg, &image, &audio, &dir)
+    let chosen = choose_for_dir(&cfg, &dir)?;
+    let file = media::assemble_video(&cfg, chosen.preset, &image, &audio, &dir)
         .map_err(|error| io::Error::other(format!("{error:#}")))?;
-    println!("video: {}", video.display());
+    let rendered = video::Rendered {
+        file,
+        renderer: "ffmpeg",
+        chosen,
+    };
+    save_video_meta(&dir, &rendered, &cfg)?;
+    println!("video: {}", rendered.file.display());
     Ok(())
 }
 

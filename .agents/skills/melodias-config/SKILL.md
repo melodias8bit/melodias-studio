@@ -65,7 +65,8 @@ variables that affect make targets, not the binary.
 | `FADE_IN_SEC`, `FADE_OUT_SEC` | same | `1.5`, `3.0` | Mastering fades |
 | `LOUDNESS_LUFS` | `loudness_lufs` | `-15.0` | Master loudness target |
 | `VIDEO_RENDERER` | `video_renderer` | `remotion` | `remotion` or `ffmpeg` |
-| `VIDEO_PARTICLES` | `video_particles` | `both` | `both`, `bokeh` or `sparks` |
+| `ASSEMBLY_PRESET` | `assembly_preset` | `auto` | `auto`, `classic`, `calm`, `driving` or `cinematic` |
+| `VIDEO_PARTICLES` | `video_particles` | empty | empty uses the preset; `both`, `bokeh` or `sparks` overrides |
 | `VIDEO_WIDTH`, `VIDEO_HEIGHT` | same | `1920`, `1080` | Render size |
 | `VIDEO_PROJECT` | `video_project` | `video` | Resolved against the current directory |
 | `IMAGE_REFERENCES` | `image_references` | empty | Optional concept folder |

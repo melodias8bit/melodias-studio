@@ -1,6 +1,6 @@
 # Adversary review and video assembly
 
-Status: in progress. Phases 1, 2 and the cloud judge are implemented, and so is the assembly with ffmpeg and Remotion. The pipeline renders with Remotion by default; ffmpeg is the explicit fast path. The local hard gates are implemented as a first set (type, blank, text, duration, peak, leading silence, decode); palette distance, band balance, stable tempo and vocal detection stay unmeasured. The deterministic retry loop is specified in RFC 0002 and implemented. The judge preselects the pair and the TUI keeps the manual override.
+Status: in progress. Phases 1, 2 and the cloud judge are implemented, and so is the assembly with ffmpeg and Remotion. The deterministic preset agent picks the assembly look from the vibe. The pipeline renders with Remotion by default; ffmpeg is the explicit fast path. The local hard gates are implemented as a first set (type, blank, text, duration, peak, leading silence, decode); palette distance, band balance, stable tempo and vocal detection stay unmeasured. The deterministic retry loop is specified in RFC 0002 and implemented. The judge preselects the pair and the TUI keeps the manual override.
 
 ## Why
 
@@ -168,12 +168,12 @@ The judge is implemented in `src/judge.rs`. It runs before the review, writes `w
 
 Two renderers, same inputs (chosen still and mastered track):
 
-- **ffmpeg**, `media::assemble_video`: fast (~2 min), deterministic, used only when requested with `VIDEO_RENDERER=ffmpeg` or `melodias video <dir>`. Slow zoom, moving sprite particles, waveform band and fades.
-- **Remotion**, the `video/` project: the pipeline default (~12 min at 1080p30). Uses the particle and bird clips in `assets/videos/` as screen overlays, the same `showwaves` line as the fast renderer (rendered by ffmpeg as a screen overlay), a slow zoom, the channel label and fades. `VIDEO_PARTICLES=both|bokeh|sparks` selects the particle layers. Run `melodias render <dir>` to force it on a finished run.
+- **ffmpeg**, `media::assemble_video`: fast (~2 min), deterministic, used only when requested with `VIDEO_RENDERER=ffmpeg` or `melodias video <dir>`. Preset zoom, moving sprite particles, waveform band and fades.
+- **Remotion**, the `video/` project: the pipeline default (~12 min at 1080p30). Uses the particle and bird clips in `assets/videos/` as screen overlays, the same `showwaves` waveform as the fast renderer (rendered by ffmpeg as a screen overlay), a preset zoom, the channel label and fades. Run `melodias render <dir>` to force it on a finished run.
 
 Both write `video.mp4`. Remotion is the pipeline default; `VIDEO_RENDERER=ffmpeg` or `melodias video` keeps the fast cut, and a previous video is kept as `video-ffmpeg.mp4` when re-rendering.
 
-The assembly agent that picks a preset from the vibe is still pending.
+The assembly preset agent is implemented as a deterministic keyword resolver in `src/assembly.rs`. It maps the vibe to `classic`, `calm`, `driving` or `cinematic`, records the preset and reason in `meta.video`, and leaves a model fallback for later if the table proves too rigid.
 
 ## Data model
 
@@ -261,7 +261,7 @@ VIDEO_RENDERER=ffmpeg # or remotion
 ASSEMBLY_PRESET=auto
 ```
 
-The same keys belong in `config.toml` once the feature exists. Image seeds and steps are already sent, and the A/B settled the image tier: full steps for every candidate.
+The video keys are available in `config.toml` (`video_renderer`, `assembly_preset`, `video_particles`); the judge keys are listed in `docs/configuration.md`. Image seeds and steps are already sent, and the A/B settled the image tier: full steps for every candidate.
 
 ## Phased plan
 
@@ -270,7 +270,7 @@ The same keys belong in `config.toml` once the feature exists. Image seeds and s
 3. Deterministic hard gates and local metrics. Done as a first set: `GATE_TYPE`, `GATE_BLANK`, `GATE_TEXT`, `GATE_DURATION`, `GATE_PEAK`, `GATE_LEADING`, plus decode errors; enforced per candidate in the pool and on the final pair. Palette distance, band balance, tempo and vocal detection stay open.
 4. Omni perception + Ultra judge, with the strict JSON contract and fail-open. Done.
 5. Review loop with rounds and thresholds; the TUI can still override the pick.
-6. Video assembly: done. Remotion is the default and ffmpeg is the explicit fast path; the preset agent is pending.
+6. Video assembly: done. Remotion is the default and ffmpeg is the explicit fast path; the deterministic preset agent picks the look from the vibe.
 7. Bar-aligned splicing, only if the seams measure clean.
 
 ## Risks and open questions

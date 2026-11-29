@@ -1,12 +1,43 @@
 # Video
 
+## Assembly preset
+
+The vibe picks the assembly treatment before either renderer runs. The resolver is a deterministic keyword table, not a model:
+
+| Preset | Particles | Zoom | Waveform |
+| --- | --- | --- | --- |
+| `classic` | both | medium | line |
+| `calm` | bokeh | subtle | line |
+| `driving` | sparks | strong | mirror |
+| `cinematic` | both | strong | line |
+
+`classic` is the fallback when nothing matches and keeps the historical ffmpeg values exactly. Explicit `ASSEMBLY_PRESET=classic|calm|driving|cinematic` wins over the table, and a non-empty `VIDEO_PARTICLES` overrides only the particle layer. A re-render reuses the preset stored in `meta.video.preset` unless explicit configuration overrides it, so a later table change does not alter an old run.
+
+The pipeline logs the choice and writes it to `meta.video`:
+
+```json
+{
+  "preset": "calm",
+  "preset_reason": "matched calm keywords: chill, lullaby",
+  "particles": "bokeh",
+  "zoom": "subtle",
+  "waveform": "line"
+}
+```
+
+`melodias preset <vibe>` prints the same fragment without rendering, which is the quickest way to check a vibe:
+
+```bash
+melodias preset "chill pastoral lullaby"
+```
+
 ## Two renderers
 
 Both take the chosen `thumbnail.png` and the mastered `audio.mp3` and write `video.mp4`.
 
 ### ffmpeg (fast, explicit)
 
-`media::assemble_video` builds a 1080p30 video in about two minutes. Slow zoom, soft sprite particles, waveform band and fades. It is deterministic and needs no Node.
+`media::assemble_video` builds a 1080p30 video in about two minutes. Preset zoom, filtered sprite particles, waveform band and fades. It is deterministic and needs no Node.
 
 ```bash
 melodias video output/<slug>
@@ -20,10 +51,10 @@ It is used only when requested. The pipeline does not fall back to it.
 
 The `video/` project renders a richer composition in about twelve minutes:
 
-- Slow zoom on the still.
-- Bokeh and spark overlays from `assets/videos/`, screen blended and selectable with `VIDEO_PARTICLES` (`both` by default, `bokeh` or `sparks`).
+- Slow zoom on the still, with the end scale coming from the assembly preset.
+- Bokeh and spark overlays from `assets/videos/`, screen blended and selected by the preset (`both` by default, `bokeh` or `sparks`).
 - A bird layer clipped to the sky.
-- The same `showwaves` waveform line as the fast renderer, rendered by ffmpeg as a screen-blended overlay.
+- The same `showwaves` waveform as the fast renderer, rendered by ffmpeg as a screen-blended overlay (`line` or `mirror`).
 - A subtle channel label and fades.
 
 The pipeline uses this renderer at the end of every run. If `video/node_modules` or `pnpm` is missing, the run fails in the preflight, before the GPU work, with the command to fix it. There is no silent fallback.
@@ -35,7 +66,7 @@ cd ..
 melodias render output/<slug>
 ```
 
-`melodias render` copies the still and track into `video/public/current/`, writes `video/props.json` with the duration, channel and particles, renders the waveform overlay from the audio, and runs `pnpm exec remotion render` with four workers. The previous `video.mp4` is kept as `video-ffmpeg.mp4`.
+`melodias render` copies the still and track into `video/public/current/`, writes `video/props.json` with the duration, channel, particles and zoom end, renders the waveform overlay from the audio, and runs `pnpm exec remotion render` with four workers. The previous `video.mp4` is kept as `video-ffmpeg.mp4`.
 
 ## Short (TikTok vertical)
 
@@ -74,5 +105,5 @@ The 1080p overlay clips live in `video/public/overlays/` and are committed. The 
 
 ## Open items
 
-- The assembly agent that picks a preset from the vibe is still a design item.
+- The preset table is deterministic. Add an opt-in model fallback only if real vibes fall through to `classic` too often.
 - Title and channel overlays are fixed; they can move to `config.toml` when the video gets more settings.

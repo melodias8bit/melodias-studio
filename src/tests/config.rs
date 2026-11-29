@@ -22,6 +22,7 @@ fn reads_the_optional_fields() {
         score_rounds = 1
         audio_draft_sec = 60
         video_renderer = "ffmpeg"
+        assembly_preset = "calm"
         video_particles = "sparks"
         video_project = "/tmp/video"
         pixabay_api_key = "test-key"
@@ -47,6 +48,7 @@ fn reads_the_optional_fields() {
     assert_eq!(file.score_rounds, Some(1));
     assert_eq!(file.audio_draft_sec, Some(60));
     assert_eq!(file.video_renderer.as_deref(), Some("ffmpeg"));
+    assert_eq!(file.assembly_preset.as_deref(), Some("calm"));
     assert_eq!(file.video_particles.as_deref(), Some("sparks"));
     assert_eq!(file.video_project, Some(PathBuf::from("/tmp/video")));
     assert_eq!(file.pixabay_api_key.as_deref(), Some("test-key"));

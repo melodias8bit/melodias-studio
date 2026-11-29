@@ -1,6 +1,6 @@
 ---
 name: melodias-render
-description: Render, re-render or diagnose the video of a finished melodias-studio run, including the Remotion default, the explicit ffmpeg fast path, particles and overlay requirements, meta.json video fields and the render commands. Use this whenever a run has no video, the Remotion render fails or takes too long, video.mp4 or video-ffmpeg.mp4 looks wrong, overlays or particles are missing, or you need to choose between make render, make video and make image.
+description: Render, re-render or diagnose the video of a finished melodias-studio run, including the Remotion default, the explicit ffmpeg fast path, the assembly preset, particles and overlay requirements, meta.json video fields and the render commands. Use this whenever a run has no video, the Remotion render fails or takes too long, video.mp4 or video-ffmpeg.mp4 looks wrong, overlays or particles are missing, or you need to choose between make render, make video and make image.
 ---
 
 # Melodias video rendering
@@ -12,6 +12,19 @@ behavior: a silent fallback would make two runs look different for no visible re
 
 Renderer selection comes from `VIDEO_RENDERER` (`remotion` or `ffmpeg`, default `remotion`).
 `melodias render` forces Remotion regardless of the setting, and `melodias video` forces ffmpeg.
+
+## Assembly preset
+
+`src/assembly.rs` picks the particle layer, zoom and waveform before either renderer runs:
+`classic` (both, medium, line), `calm` (bokeh, subtle, line), `driving` (sparks, strong,
+mirror) or `cinematic` (both, strong, line). `ASSEMBLY_PRESET=auto` maps the vibe with a
+keyword table; an explicit preset wins, and a non-empty `VIDEO_PARTICLES` overrides only the
+particles. No model is involved. `melodias preset <vibe>` prints the fragment without a render.
+
+`meta.video` now carries `preset`, `preset_reason`, `zoom` and `waveform` next to the old
+`file`, `size`, `renderer` and `particles`. A re-render reuses `meta.video.preset` under `auto`,
+so changing the table does not silently alter an old run. `ASSEMBLY_PRESET=classic` restores
+the historical look exactly.
 
 ## Commands
 
@@ -36,29 +49,31 @@ is missing.
 same steps:
 
 1. `check_remotion` verifies `VIDEO_PROJECT/node_modules`, `pnpm` on PATH, and every overlay
-   required by `VIDEO_PARTICLES`.
+   required by the resolved preset particles (or the explicit `VIDEO_PARTICLES`).
 2. Copies the still and track into `video/public/current/` as `thumbnail.png` and `audio.mp3`.
-3. Runs `media::waveform_overlay`, which writes `waveform.mp4` next to them.
-4. Writes `video/props.json` with `durationSec`, `channel: "melodias8bit"` and `particles`.
+3. Runs `media::waveform_overlay` with the preset waveform, which writes `waveform.mp4` next to
+   them (`cline` for line, `p2p` for mirror).
+4. Writes `video/props.json` with `durationSec`, `channel: "melodias8bit"`, `particles` and
+   `zoomEnd`.
 5. Runs:
    `pnpm exec remotion render src/index.ts MelodiasVideo <output> --props=video/props.json --concurrency=4`
 6. Renders to `work/video-remotion.mp4` first. On success it renames that file to `video.mp4`.
    On failure it deletes the temp file and returns the error.
 
 A full Remotion render takes about 12 minutes. The composition always adds the birds layer; the
-particles layer is the only part selected by `VIDEO_PARTICLES`.
+assembly preset selects the particles, zoom end and waveform.
 
 Overlay requirements in `video/public/overlays/`:
 
-| `VIDEO_PARTICLES` | Files |
+| Particles | Files |
 | --- | --- |
-| `both` (default) | `particles-bokeh.mp4`, `particles-sparks.mp4`, `birds.mp4` |
-| `bokeh` | `particles-bokeh.mp4`, `birds.mp4` |
-| `sparks` | `particles-sparks.mp4`, `birds.mp4` |
+| `both` (classic, cinematic) | `particles-bokeh.mp4`, `particles-sparks.mp4`, `birds.mp4` |
+| `bokeh` (calm) | `particles-bokeh.mp4`, `birds.mp4` |
+| `sparks` (driving) | `particles-sparks.mp4`, `birds.mp4` |
 
-`both` is also used when the value is empty. Anything else fails with a message naming the
-accepted values. The overlays are assets, not generated files; do not create placeholders to get
-past the check.
+A non-empty `VIDEO_PARTICLES` replaces the preset particle layer. Anything else fails with a
+message naming the accepted values. The overlays are assets, not generated files; do not create
+placeholders to get past the check.
 
 `video/public/current/` and `video/props.json` are gitignored. They are overwritten on every
 render, so never edit them by hand or read them as a source of truth.
@@ -68,16 +83,16 @@ render, so never edit them by hand or read them as a source of truth.
 `media::assemble_video` builds the fast video directly:
 
 - Even width and height, minimum 320x240, default 1920x1080.
-- Still image with a slow `zoompan` (1.00 to 1.08), 30 fps.
-- A dark band at the bottom and a `showwaves` waveform in `0x56d4dd` at 55% opacity.
-- Particle sprite overlay chosen by `VIDEO_PARTICLES`.
+- Still image with the preset `zoompan` (classic is `0.00015` to `1.08`), 30 fps.
+- A dark band at the bottom and a `showwaves` waveform in `0x56d4dd` at 55% opacity, `cline` or
+  `p2p` from the preset.
+- Particle sprites filtered by the preset or by `VIDEO_PARTICLES`.
 - Fade in from 0 s for 1.5 s and fade out for the last 3 s.
 - `libx264`, `veryfast`, CRF 21, AAC 192k, `+faststart`, trimmed to the audio duration.
 
 The track must be at least 5 seconds long. The output is written directly to `video.mp4`,
-overwriting the previous file. Unlike the Remotion path, the ffmpeg subcommand does not update
-`meta.json`, so after `make video` the `video.renderer` field can still say `remotion`. Update it
-if a later step depends on that field.
+overwriting the previous file. `make video` now updates `meta.video` too, including the renderer
+and the preset fields, so later commands see the same contract as the Remotion path.
 
 ## File layout after a render
 
@@ -90,7 +105,7 @@ output/<slug>/
     waveform.mp4       Remotion input overlay
 video/
   public/current/      thumbnail, audio and waveform copied in
-  props.json           durationSec, channel, particles
+  props.json           durationSec, channel, particles, zoomEnd
 ```
 
 ## Diagnosing a failure
@@ -99,8 +114,9 @@ video/
 | --- | --- | --- |
 | `the Remotion project is not installed` | `node_modules` missing | `cd video && pnpm install` |
 | `pnpm is not on PATH` | pnpm missing | install pnpm or use `VIDEO_RENDERER=ffmpeg` |
-| `missing Remotion overlay` | particle overlay not in `public/overlays/` | add the asset or pick another `VIDEO_PARTICLES` |
-| `VIDEO_PARTICLES must be both, bokeh or sparks` | invalid value | fix the config or environment |
+| `missing Remotion overlay` | particle overlay not in `public/overlays/` | add the asset or pick another preset or `VIDEO_PARTICLES` |
+| `VIDEO_PARTICLES must be both, bokeh or sparks` | invalid override | fix the config or environment |
+| `ASSEMBLY_PRESET must be auto, classic, calm, driving or cinematic` | invalid preset | fix the config or environment |
 | `VIDEO_RENDERER must be remotion or ffmpeg` | invalid value | fix the config or environment |
 | `the track is ... too short` | audio under 5 s | regenerate the track |
 | `the Remotion renderer failed` | pnpm or Remotion error | read the run log; the child output is attached |
@@ -116,8 +132,9 @@ inherited stdout or the TUI will be corrupted.
 ## Verification
 
 - Check the file exists and is playable: `ffprobe -v error -show_entries format=duration -of csv=p=0 output/<slug>/video.mp4`.
-- Check the resolution, renderer and particles:
+- Check the resolution, renderer, particles and preset:
   `jq '.video' output/<slug>/meta.json`.
+- Check a vibe without rendering: `melodias preset "chill pastoral lullaby"`.
 - After a Remotion re-render, confirm the previous file was kept as `video-ffmpeg.mp4`.
-- Run `make check` after touching `src/video.rs` or `src/media.rs`; there is no video test that
-  exercises a real render, so the gate is the compiler plus unit tests.
+- Run `make check` after touching `src/assembly.rs`, `src/video.rs` or `src/media.rs`; there is no
+  video test that exercises a real render, so the gate is the compiler plus unit tests.

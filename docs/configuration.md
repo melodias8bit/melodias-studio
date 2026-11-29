@@ -36,7 +36,8 @@ cp config.example.toml ~/.config/melodias-studio/config.toml
 | `WIDTH` / `HEIGHT` | `1280` / `720` | thumbnail size |
 | `VIDEO_WIDTH` / `VIDEO_HEIGHT` | `1920` / `1080` | final video canvas |
 | `VIDEO_RENDERER` | `remotion` | `remotion` or `ffmpeg`; ffmpeg is explicit only |
-| `VIDEO_PARTICLES` | `both` | `both`, `bokeh` or `sparks` in the Remotion composition |
+| `ASSEMBLY_PRESET` | `auto` | `auto`, `classic`, `calm`, `driving` or `cinematic`; `auto` maps the vibe |
+| `VIDEO_PARTICLES` | empty | empty lets the preset choose; `both`, `bokeh` or `sparks` pins the particles |
 | `VIDEO_PROJECT` | `video` | Remotion project path, relative to the working directory |
 | `JUDGE_ENABLED` | `true` | runs the judge when the provider has a key |
 | `JUDGE_PROVIDER` | `auto` | `opencode`, `openrouter` or `auto` (OpenCode when its key is set) |
@@ -64,6 +65,8 @@ cp config.example.toml ~/.config/melodias-studio/config.toml
 | `FADE_IN_SEC` | `1.5` | master fade-in |
 | `FADE_OUT_SEC` | `3.0` | master fade-out |
 | `LOUDNESS_LUFS` | `-15` | master loudness target |
+
+`ASSEMBLY_PRESET=auto` reads the vibe and picks a preset before the renderers run. `classic` keeps the historical look (`both` particles, medium zoom, `line` waveform), `calm` uses bokeh and a subtle zoom, `driving` uses sparks, a strong zoom and a mirrored waveform, and `cinematic` uses both particles with a strong zoom. A non-empty `VIDEO_PARTICLES` overrides only the particle layer. The choice and its reason are recorded in `meta.video.preset` and `meta.video.preset_reason`; `melodias preset <vibe>` prints the result without rendering.
 
 The judge is optional: it runs when `JUDGE_ENABLED` is not `false` and the selected provider has a key. It compresses the candidates to 768 px JPEGs and 15 s mono clips, sends them to a model that can see and hear, and preselects the best pair in the review; `Enter` accepts it. If the key is missing, the API fails or the JSON is invalid, the run falls back to the manual pick and logs it.
 
@@ -94,7 +97,7 @@ The channel medium is a hard rule: the audio prompt always gets `AUDIO_STYLE`, e
 
 An empty environment variable is ignored, so to run locally use `ssh_host = ""` in `config.toml` instead of `SSH_HOST=`.
 
-The pipeline renders with Remotion by default. Before the GPU stages it checks `VIDEO_PROJECT`, `pnpm` and the overlays selected by `VIDEO_PARTICLES`; if something is missing the run fails there with the command to fix it. It never falls back to ffmpeg on its own. `VIDEO_RENDERER=ffmpeg` or `melodias video <dir>` is the explicit fast path.
+The pipeline renders with Remotion by default. Before the GPU stages it resolves the assembly preset and checks `VIDEO_PROJECT`, `pnpm` and the overlays required by the selected particles; if something is missing the run fails there with the command to fix it. It never falls back to ffmpeg on its own. `VIDEO_RENDERER=ffmpeg` or `melodias video <dir>` is the explicit fast path.
 
 ## Reference library
 

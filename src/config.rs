@@ -50,7 +50,9 @@ pub struct Config {
     pub video_height: u32,
     /// `remotion` (default) or `ffmpeg`; ffmpeg is explicit only.
     pub video_renderer: String,
-    /// `both` (default), `bokeh` or `sparks`.
+    /// `auto` (default), `classic`, `calm`, `driving` or `cinematic`.
+    pub assembly_preset: String,
+    /// Empty means the preset decides; `both`, `bokeh` or `sparks` override it.
     pub video_particles: String,
     /// Remotion project, relative to the working directory.
     pub video_project: PathBuf,
@@ -184,7 +186,8 @@ impl Config {
             video_width: pick_parsed(env("VIDEO_WIDTH"), file.video_width, 1920),
             video_height: pick_parsed(env("VIDEO_HEIGHT"), file.video_height, 1080),
             video_renderer: pick(env("VIDEO_RENDERER"), file.video_renderer, "remotion"),
-            video_particles: pick(env("VIDEO_PARTICLES"), file.video_particles, "both"),
+            assembly_preset: pick(env("ASSEMBLY_PRESET"), file.assembly_preset, "auto"),
+            video_particles: pick(env("VIDEO_PARTICLES"), file.video_particles, ""),
             video_project: env("VIDEO_PROJECT")
                 .map(PathBuf::from)
                 .or(file.video_project)
@@ -336,6 +339,7 @@ struct FileConfig {
     video_width: Option<u32>,
     video_height: Option<u32>,
     video_renderer: Option<String>,
+    assembly_preset: Option<String>,
     video_particles: Option<String>,
     video_project: Option<PathBuf>,
     judge_enabled: Option<bool>,

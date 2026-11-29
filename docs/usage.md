@@ -42,9 +42,12 @@ Every finished run leaves `video.mp4` next to the audio. If you have a run from 
 melodias video output/<slug>
 # or
 make video DIR=output/<slug>
+
+# Check the assembly preset for a vibe without rendering
+melodias preset "chill pastoral lullaby"
 ```
 
-The video is the chosen still with a slow zoom, glowing pixel particles, the audio waveform and edge fades, at `VIDEO_WIDTH` x `VIDEO_HEIGHT` (1920x1080 by default).
+The video is the chosen still with a preset zoom, glowing pixel particles, the audio waveform and edge fades, at `VIDEO_WIDTH` x `VIDEO_HEIGHT` (1920x1080 by default). The vibe picks the preset (`classic`, `calm`, `driving` or `cinematic`); `melodias preset <vibe>` prints the choice without rendering, and `ASSEMBLY_PRESET` or `VIDEO_PARTICLES` overrides it. See [video.md](video.md).
 
 ### Vertical short
 
@@ -202,7 +205,7 @@ be attached to a release or shared offline without the database.
 
 ### Produced video with Remotion
 
-For the richer composition (bokeh overlays, birds, audio-reactive bars, channel label):
+For the richer composition (preset particles, birds, audio-reactive waveform, channel label):
 
 ```bash
 cd video && pnpm install && cd ..

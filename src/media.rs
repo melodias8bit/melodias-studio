@@ -413,16 +413,30 @@ fn particle_sprite(dir: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// One overlay per particle. `overlay` with `eval=frame` is what makes them
-/// move; the drawbox expressions are evaluated only once.
-fn particle_overlay() -> (String, String) {
-    let count = PARTICLES.len();
+/// One overlay per selected particle. `overlay` with `eval=frame` is what
+/// makes them move; the drawbox expressions are evaluated only once. The
+/// preset particle value filters the sprite set: `bokeh` keeps the soft
+/// sprites, `sparks` keeps the sparkles, `both` keeps everything.
+fn particle_overlay(particles: &str) -> (String, String) {
+    let selected: Vec<(usize, &Particle)> = PARTICLES
+        .iter()
+        .enumerate()
+        .filter(|(_, particle)| match particles {
+            "bokeh" => !particle.sparkle,
+            "sparks" => particle.sparkle,
+            _ => true,
+        })
+        .collect();
+    let count = selected.len();
     let mut filters = Vec::new();
-    let labels: Vec<String> = (0..count).map(|index| format!("sp{index}")).collect();
+    let labels: Vec<String> = selected
+        .iter()
+        .map(|(index, _)| format!("sp{index}"))
+        .collect();
     let outputs: String = labels.iter().map(|label| format!("[{label}]")).collect();
     filters.push(format!("[2:v]split={count}{outputs}"));
     let mut base = "bg".to_string();
-    for (index, particle) in PARTICLES.iter().enumerate() {
+    for (index, particle) in selected {
         let size = (particle.size * 4.0).max(40.0);
         let half = size / 2.0;
         let (red, green, blue) = match particle.color {
@@ -454,10 +468,36 @@ fn particle_overlay() -> (String, String) {
     (filters.join(";"), base)
 }
 
+/// Builds the ffmpeg filter graph for a preset. The classic preset must keep
+/// the historical `0.00015` / `1.08` zoom and the `cline` waveform.
+fn video_graph(
+    preset: crate::assembly::Preset,
+    width: u32,
+    height: u32,
+    band: u32,
+    wave_height: u32,
+    fade_out_start: f64,
+) -> String {
+    let (particles, base) = particle_overlay(preset.particles);
+    let (zoom_step, zoom_max) = preset.zoom.ffmpeg();
+    let waveform = preset.waveform.mode();
+    format!(
+        "[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},\
+         zoompan=z='min(zoom+{zoom_step},{zoom_max})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={width}x{height}:fps=30,\
+         drawbox=y=ih-{band}:w=iw:h={band}:color=black@0.22:t=fill[bg];\
+         {particles};\
+         [1:a]asplit=2[aout][awave];\
+         [awave]showwaves=s={width}x{wave_height}:mode={waveform}:rate=30:colors=0x56d4dd,format=rgba,colorchannelmixer=aa=0.55[wave];\
+         [{base}][wave]overlay=0:H-h-30:format=auto,\
+         fade=t=in:st=0:d=1.5,fade=t=out:st={fade_out_start:.3}:d=3,format=yuv420p[v]"
+    )
+}
+
 /// Builds the final video from the chosen still and the mastered track: a slow
 /// zoom, glowing particles, an audio waveform and edge fades.
 pub fn assemble_video(
     cfg: &crate::config::Config,
+    preset: crate::assembly::Preset,
     image: &Path,
     audio: &Path,
     dir: &Path,
@@ -473,17 +513,7 @@ pub fn assemble_video(
     let fade_out_start = (total - 3.0).max(0.0);
     std::fs::create_dir_all(dir.join("work"))?;
     let sprite = particle_sprite(&dir.join("work"))?;
-    let (particles, base) = particle_overlay();
-    let graph = format!(
-        "[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},\
-         zoompan=z='min(zoom+0.00015,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={width}x{height}:fps=30,\
-         drawbox=y=ih-{band}:w=iw:h={band}:color=black@0.22:t=fill[bg];\
-         {particles};\
-         [1:a]asplit=2[aout][awave];\
-         [awave]showwaves=s={width}x{wave_height}:mode=cline:rate=30:colors=0x56d4dd,format=rgba,colorchannelmixer=aa=0.55[wave];\
-         [{base}][wave]overlay=0:H-h-30:format=auto,\
-         fade=t=in:st=0:d=1.5,fade=t=out:st={fade_out_start:.3}:d=3,format=yuv420p[v]"
-    );
+    let graph = video_graph(preset, width, height, band, wave_height, fade_out_start);
     let out = dir.join("video.mp4");
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-v", "error", "-y", "-loop", "1", "-framerate", "30", "-i"])
@@ -574,14 +604,21 @@ pub fn duration_secs(path: &Path) -> Result<f64> {
 /// Renders the audio waveform used by the Remotion composition. It is the same
 /// ffmpeg `showwaves` line as the fast renderer; the black background
 /// disappears with `mix-blend-mode: screen` in the composition.
-pub fn waveform_overlay(audio: &Path, output: &Path, width: u32, height: u32) -> Result<()> {
+pub fn waveform_overlay(
+    audio: &Path,
+    output: &Path,
+    width: u32,
+    height: u32,
+    waveform: crate::assembly::Waveform,
+) -> Result<()> {
     let total = duration_secs(audio)?;
     let width = width.max(320) & !1;
     let height = height.max(240) & !1;
     let wave = (height / 6).max(90);
     let top = height - wave - 30;
+    let mode = waveform.mode();
     let graph = format!(
-        "showwaves=s={width}x{wave}:mode=cline:rate=30:colors=0x56d4dd,\
+        "showwaves=s={width}x{wave}:mode={mode}:rate=30:colors=0x56d4dd,\
          pad={width}:{height}:0:{top}:color=black,format=yuv420p"
     );
     let mut cmd = Command::new("ffmpeg");
@@ -926,5 +963,51 @@ mod short_tests {
     #[test]
     fn escapes_drawtext_specials() {
         assert_eq!(escape_drawtext("a:b,c'd"), "a\\:b\\,c\\'d");
+    }
+}
+
+#[cfg(test)]
+mod assembly_tests {
+    use super::{PARTICLES, video_graph};
+    use crate::assembly::{CALM, CINEMATIC, CLASSIC, DRIVING, Waveform, Zoom};
+
+    #[test]
+    fn classic_preset_keeps_the_current_ffmpeg_values() {
+        assert_eq!(CLASSIC.particles, "both");
+        assert_eq!(CLASSIC.zoom, Zoom::Medium);
+        assert_eq!(CLASSIC.waveform, Waveform::Line);
+        let graph = video_graph(CLASSIC, 1920, 1080, 216, 180, 207.0);
+        assert!(graph.contains("min(zoom+0.00015,1.08)"));
+        assert!(graph.contains("mode=cline"));
+        for index in 0..PARTICLES.len() {
+            assert!(
+                graph.contains(&format!("[sp{index}]")),
+                "classic graph is missing sprite {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_preset_keeps_the_video_shape() {
+        for preset in [CLASSIC, CALM, DRIVING, CINEMATIC] {
+            let graph = video_graph(preset, 1920, 1080, 216, 180, 207.0);
+            assert!(graph.contains("scale=1920:1080:force_original_aspect_ratio=increase"));
+            assert!(graph.contains("crop=1920:1080"));
+            assert!(graph.contains("s=1920x1080:fps=30"));
+            assert!(graph.contains("format=yuv420p[v]"));
+        }
+    }
+
+    #[test]
+    fn filtered_presets_drop_the_other_sprites() {
+        let calm = video_graph(CALM, 1920, 1080, 216, 180, 207.0);
+        assert!(calm.contains("[sp0]"));
+        assert!(!calm.contains("[sp8]"));
+        assert!(calm.contains("min(zoom+0.00008,1.05)"));
+
+        let driving = video_graph(DRIVING, 1920, 1080, 216, 180, 207.0);
+        assert!(!driving.contains("[sp0]"));
+        assert!(driving.contains("[sp8]"));
+        assert!(driving.contains("mode=p2p"));
     }
 }

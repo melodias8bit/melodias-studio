@@ -51,7 +51,9 @@
 # video_width = 1920
 # video_height = 1080
 # video_renderer = "remotion"   # remotion | ffmpeg; ffmpeg is explicit only
-# video_particles = "both"      # both | bokeh | sparks
+# assembly_preset = "auto"       # auto | classic | calm | driving | cinematic
+# Empty means the preset picks the particles; set it to pin them.
+# video_particles = ""           # both | bokeh | sparks
 # video_project = "video"
 # image_steps = 20
 # image_seed = 42

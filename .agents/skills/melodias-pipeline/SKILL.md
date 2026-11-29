@@ -30,9 +30,10 @@ The TUI and the headless reporter consume the same channel. Headless accepts the
 suggestion, or `default` when the judge did not answer. The TUI starts on the same selection and
 allows `1-9`, `Tab` and `Enter` overrides.
 
-Before stage 1, `run` calls `media::preflight()` (yt-dlp, ffmpeg, ffprobe and scp on PATH) and
-`video::preflight()` (Remotion project, pnpm and overlays when the renderer is Remotion). Both
-fail early on purpose so a missing tool does not waste GPU time.
+Before stage 1, `run` resolves the assembly preset from the vibe, then calls `media::preflight()`
+(yt-dlp, ffmpeg, ffprobe and scp on PATH) and `video::preflight()` (Remotion project, pnpm and
+the overlays required by the preset when the renderer is Remotion). Both fail early on purpose
+so a missing tool does not waste GPU time.
 
 ## The 11 stages
 
@@ -113,7 +114,8 @@ output/<slug>/
   `image.file`
 - `audio.model`, `audio.prompt`, `audio.negative_prompt`, `audio.draft`, `audio.final`,
   `audio.master`, `audio.reference`, `audio.file`
-- `video.file`, `video.size`, `video.renderer`, `video.particles`
+- `video.file`, `video.size`, `video.renderer`, `video.particles`, `video.preset`,
+  `video.preset_reason`, `video.zoom`, `video.waveform`
 - `youtube.title`, `youtube.description`, `youtube.hashtags`, `youtube.file`
 - `retry.rounds`, `retry.image_rounds`, `retry.audio_rounds`, `retry.stop`,
   `retry.patches[]`

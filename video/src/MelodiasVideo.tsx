@@ -15,18 +15,20 @@ export type MelodiasVideoProps = {
   durationSec: number;
   channel: string;
   particles?: 'both' | 'bokeh' | 'sparks';
+  zoomEnd?: number;
 };
 
 export const MelodiasVideo: React.FC<MelodiasVideoProps> = ({
   channel,
   particles = 'both',
+  zoomEnd = 1.1,
 }) => {
   const showBokeh = particles !== 'sparks';
   const showSparks = particles !== 'bokeh';
   const frame = useCurrentFrame();
   const {fps, durationInFrames} = useVideoConfig();
 
-  const zoom = interpolate(frame, [0, durationInFrames], [1.03, 1.1], {
+  const zoom = interpolate(frame, [0, durationInFrames], [1.03, zoomEnd], {
     extrapolateRight: 'clamp',
   });
   const fadeIn = interpolate(frame, [0, fps * 1.5], [0, 1], {

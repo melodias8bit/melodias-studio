@@ -7,7 +7,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 
 use crate::{
-    clients, config::Config, history, judge, media, references, retry, score, video, youtube,
+    assembly, clients, config::Config, history, judge, media, references, retry, score, video,
+    youtube,
 };
 
 pub const STAGES: [&str; 11] = [
@@ -142,8 +143,20 @@ fn run(
         tx,
         format!("audio seed {seed} · image seed {image_seed} · {count} candidates"),
     );
+    let chosen = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles, None)?;
+    log(
+        tx,
+        format!(
+            "assembly: {} ({}, {} zoom, {} waveform): {}",
+            chosen.preset.name,
+            chosen.preset.particles,
+            chosen.preset.zoom.name(),
+            chosen.preset.waveform.name(),
+            chosen.reason
+        ),
+    );
     media::preflight()?;
-    video::preflight(cfg)?;
+    video::preflight(cfg, &chosen)?;
 
     let image_references =
         match references::images(&cfg.image_references, vibe, &cfg.image_reference_concept) {
@@ -460,13 +473,15 @@ fn run(
     })?;
 
     let video = step(tx, 10, || {
-        let video::Rendered {
-            file: video,
-            renderer,
-            particles,
-        } = video::render(cfg, &final_image, &final_audio, &root, &mut |line| {
-            log(tx, line)
-        })?;
+        let rendered = video::render(
+            cfg,
+            &chosen,
+            &final_image,
+            &final_audio,
+            &root,
+            &mut |line| log(tx, line),
+        )?;
+        let video = rendered.file.clone();
         let megabytes = std::fs::metadata(&video)
             .map(|meta| meta.len())
             .unwrap_or(0) as f64
@@ -546,12 +561,7 @@ fn run(
                 "reference": remote,
                 "file": final_audio.display().to_string(),
             },
-            "video": {
-                "file": video.display().to_string(),
-                "size": format!("{}x{}", cfg.video_width, cfg.video_height),
-                "renderer": renderer,
-                "particles": particles,
-            },
+            "video": rendered.meta(cfg.video_width, cfg.video_height),
             "youtube": {
                 "title": &youtube.title,
                 "description": &youtube.description,
