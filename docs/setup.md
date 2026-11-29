@@ -4,14 +4,23 @@
 
 - Rust 1.90+ (`rustup default stable`) to build from source.
 - `yt-dlp`, `ffmpeg` and `ffprobe` on `PATH`. `yt-dlp` pulls the timbre reference; the thumbnail and the track are generated from scratch.
-- Three HTTP services:
-  - a chat completions server for the thumbnail prompt (llama.cpp or any OpenAI-compatible endpoint)
-  - a stable-diffusion.cpp server for the image (OpenAI images API)
-  - an audio.cpp server with the ACE-Step family for the music (`/v1/tasks/run`)
+- Three local HTTP services for the prompt, the image and the music, with their default ports in [Local services](#local-services).
 - `ssh` and `scp` only when the services run on another host or when the lifecycle commands need them.
 - Node 24+ and pnpm only for the produced Remotion video.
 
 No particular GPU or model is required.
+
+## Local services
+
+Three HTTP services do the model work. These are the default ports:
+
+| Service | Default port | Used for |
+| --- | --- | --- |
+| `llama-server` (llama.cpp) | `8080` | Chat completions for the thumbnail prompt and the YouTube copy; any OpenAI-compatible endpoint works. |
+| `sd-server` (stable-diffusion.cpp) | `1234` | Image generation through the OpenAI images API. |
+| `audiocpp_server` (audio.cpp) | `8090` | Music generation with the ACE-Step family through `/v1/tasks/run`. |
+
+The defaults come from `deploy/env.sh` and `deploy/audio-server.json`. Override the endpoints with `LLM_URL`, `SD_URL` and `AUDIO_URL`; see [configuration.md](configuration.md).
 
 ## Install
 
