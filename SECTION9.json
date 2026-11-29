@@ -8,6 +8,8 @@
   "stages": {
     "plan": { "enabled": true },
     "qa": { "commands": ["mise exec -- make check"] },
+    "quality": { "commands": [] },
+    "security": { "enabled": true, "trufflehog": true, "semgrep": true },
     "review": { "enabled": true, "maxFixRounds": 2 },
     "ci": { "enabled": true, "timeoutMinutes": 30 },
     "merge": { "enabled": true, "method": "squash" }
