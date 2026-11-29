@@ -157,3 +157,54 @@ fn the_video_meta_records_the_preset_and_its_reason() {
     assert_eq!(video["preset"]["waveform"], "bars");
     assert!(video["preset"]["reason"].as_str().unwrap().contains("epic"));
 }
+
+fn spec(url: Option<&str>, reference: bool) -> RunSpec {
+    RunSpec {
+        url: url.map(str::to_string),
+        vibe: "epic 8-bit finale".to_string(),
+        reference,
+    }
+}
+
+#[test]
+fn no_reference_skips_even_a_configured_reference_file() {
+    let mut cfg = Config::from_env();
+    cfg.audio_reference = PathBuf::from("/tmp/loop.wav");
+    let plan = reference_plan(&cfg, &spec(Some("https://youtu.be/x"), false));
+    assert_eq!(plan, ReferencePlan::None);
+}
+
+#[test]
+fn a_configured_reference_wins_over_the_source_url() {
+    let mut cfg = Config::from_env();
+    cfg.audio_reference = PathBuf::from("/tmp/loop.wav");
+    let plan = reference_plan(&cfg, &spec(Some("https://youtu.be/x"), true));
+    assert_eq!(plan, ReferencePlan::Local(PathBuf::from("/tmp/loop.wav")));
+}
+
+#[test]
+fn a_source_url_plans_the_download_path() {
+    let mut cfg = Config::from_env();
+    cfg.audio_reference = PathBuf::new();
+    let plan = reference_plan(&cfg, &spec(Some("https://youtu.be/x"), true));
+    assert_eq!(
+        plan,
+        ReferencePlan::Source("https://youtu.be/x".to_string())
+    );
+}
+
+#[test]
+fn a_vibe_without_a_url_or_reference_file_is_vibe_only() {
+    let mut cfg = Config::from_env();
+    cfg.audio_reference = PathBuf::new();
+    assert_eq!(reference_plan(&cfg, &spec(None, true)), ReferencePlan::None);
+}
+
+#[test]
+fn meta_marks_a_vibe_only_run_as_none() {
+    assert_eq!(reference_value(None), "none");
+    assert_eq!(
+        reference_value(Some("/models/ref/epic.wav")),
+        "/models/ref/epic.wav"
+    );
+}

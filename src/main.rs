@@ -28,7 +28,7 @@ use crossterm::style::Stylize;
 
 use pipeline::{Msg, State};
 
-const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe>     (headless)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
+const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe>     (headless, with a timbre reference)\n       melodias <vibe> [--no-reference] (headless, vibe-only)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
        melodias backfill [dir]   (score finished runs into the history database)\n       melodias dashboard        (local read-only charts over the database)
        melodias export <runs-csv> <out-dir> (static overview from history CSV, no server)\n       melodias render <dir>     (produced video with Remotion)\n       melodias video <dir>      (fast video with ffmpeg)\n       melodias short <dir>      (vertical cut + captions with ffmpeg)\n       melodias refs fetch       (fill the reference library from a source)\n       melodias refs import      (import files or packs into the library)\n       melodias refs generate    (generate reference images with sd-server)
        melodias chip <url|file>  (experimental NES cover of a track)";
@@ -92,15 +92,61 @@ fn main() -> io::Result<()> {
     result
 }
 
+/// Parses the headless forms: `<url> <vibe>`, `<vibe>` and `<vibe>
+/// --no-reference`. `--headless` is accepted as a no-op so the Makefile can pass
+/// it explicitly. A single URL is rejected instead of being used as a vibe.
+fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
+    let mut reference = true;
+    let mut positional: Vec<&str> = Vec::new();
+    for arg in args {
+        match arg.as_str() {
+            "--headless" => {}
+            "--no-reference" => reference = false,
+            other if other.starts_with('-') => return Err(format!("unknown option: {other}")),
+            other => positional.push(other.trim()),
+        }
+    }
+    let (url, vibe) = match positional.as_slice() {
+        [] => return Err("missing the vibe".to_string()),
+        [vibe] => (None, *vibe),
+        [url, vibe] => (Some(*url), *vibe),
+        [_, _, ..] => return Err("too many arguments: expected <url> <vibe> or <vibe>".to_string()),
+    };
+    if vibe.is_empty() {
+        return Err("the vibe cannot be empty".to_string());
+    }
+    if let Some(url) = url {
+        if url.is_empty() {
+            return Err("the reference URL cannot be empty".to_string());
+        }
+        if !reference {
+            return Err("--no-reference cannot be combined with a reference URL".to_string());
+        }
+        return Ok(pipeline::RunSpec {
+            url: Some(url.to_string()),
+            vibe: vibe.to_string(),
+            reference,
+        });
+    }
+    if vibe.starts_with("http://") || vibe.starts_with("https://") {
+        return Err("a reference URL also needs a vibe".to_string());
+    }
+    Ok(pipeline::RunSpec {
+        url: None,
+        vibe: vibe.to_string(),
+        reference,
+    })
+}
+
 /// Runs the same pipeline the TUI drives, with a compact terminal view. Stages
 /// are printed as groups with icons and color, and the plain text goes to the
 /// file named by MELODIAS_LOG when it is set.
 fn run_headless(cfg: config::Config, args: &[String]) -> io::Result<()> {
-    let args: Vec<&String> = args.iter().filter(|arg| *arg != "--headless").collect();
-    let [url, vibe] = args.as_slice() else {
+    let spec = parse_headless_args(args).unwrap_or_else(|error| {
+        eprintln!("{error}");
         eprintln!("{USAGE}");
         std::process::exit(2);
-    };
+    });
 
     let host = cfg.ssh_host.clone();
     let gpu = cfg.gpu_label.clone();
@@ -120,7 +166,7 @@ fn run_headless(cfg: config::Config, args: &[String]) -> io::Result<()> {
     out.line(separator, colored);
 
     let (tx, rx) = channel();
-    let decisions = pipeline::spawn(cfg, url.trim().to_string(), vibe.trim().to_string(), tx);
+    let decisions = pipeline::spawn(cfg, spec, tx);
 
     for msg in rx {
         match msg {
@@ -472,6 +518,7 @@ fn run_history(cfg: config::Config, args: &[String]) -> io::Result<()> {
 
 fn print_score(run: &score::RunScore) {
     println!("score: {}", run.dir);
+    println!("reference: {}", run.reference.as_deref().unwrap_or("none"));
     for candidate in &run.images {
         println!(
             "  image {:>2} {:>5.1}  {}{}",
@@ -1076,6 +1123,7 @@ impl Reporter {
                 .pretty
                 .then(|| plain.as_str().yellow().bold().to_string()),
             State::Ok => self.pretty.then(|| plain.as_str().green().to_string()),
+            State::Skipped => self.pretty.then(|| plain.as_str().dark_grey().to_string()),
             State::Failed => self.pretty.then(|| plain.as_str().red().bold().to_string()),
             State::Pending => None,
         };

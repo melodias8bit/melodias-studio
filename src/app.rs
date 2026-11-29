@@ -72,9 +72,10 @@ impl App {
     }
 
     fn start(&mut self) {
-        if self.running || self.url.trim().is_empty() || self.vibe.trim().is_empty() {
+        if self.running || self.vibe.trim().is_empty() {
             return;
         }
+        let url = self.url.trim().to_string();
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.states = vec![State::Pending; STAGES.len()];
@@ -83,12 +84,12 @@ impl App {
         self.review = None;
         self.running = true;
         self.open_log();
-        let decisions = pipeline::spawn(
-            self.cfg.clone(),
-            self.url.trim().to_string(),
-            self.vibe.trim().to_string(),
-            tx,
-        );
+        let spec = pipeline::RunSpec {
+            url: if url.is_empty() { None } else { Some(url) },
+            vibe: self.vibe.trim().to_string(),
+            reference: true,
+        };
+        let decisions = pipeline::spawn(self.cfg.clone(), spec, tx);
         self.decisions = Some(decisions);
     }
 
@@ -340,7 +341,7 @@ fn draw(frame: &mut Frame, app: &App) {
             .areas(inputs_area);
 
     draw_header(frame, app, header_area);
-    draw_input(frame, app, url_area, Field::Url, "Reference URL");
+    draw_input(frame, app, url_area, Field::Url, "Reference URL (optional)");
     draw_input(frame, app, vibe_area, Field::Vibe, "Vibe or concept");
     draw_gauge(frame, app, gauge_area);
     draw_body(frame, app, body_area);
@@ -401,7 +402,7 @@ fn draw_gauge(frame: &mut Frame, app: &App, area: Rect) {
     let ok = app
         .states
         .iter()
-        .filter(|state| **state == State::Ok)
+        .filter(|state| matches!(state, State::Ok | State::Skipped))
         .count();
     let failed = app.states.contains(&State::Failed);
     let current = app
@@ -554,7 +555,7 @@ fn draw_stages(frame: &mut Frame, app: &App, area: Rect) {
     let ok = app
         .states
         .iter()
-        .filter(|state| **state == State::Ok)
+        .filter(|state| matches!(state, State::Ok | State::Skipped))
         .count();
     let items: Vec<ListItem> = STAGES
         .iter()
@@ -565,6 +566,7 @@ fn draw_stages(frame: &mut Frame, app: &App, area: Rect) {
                 State::Pending => ("○", Color::DarkGray, false),
                 State::Running => (spinner, Color::Yellow, true),
                 State::Ok => ("✔", Color::Green, false),
+                State::Skipped => ("-", Color::DarkGray, false),
                 State::Failed => ("✖", Color::Red, true),
             };
             let mut style = Style::default().fg(color);

@@ -19,7 +19,7 @@ help:
 	  'melodias-studio' \
 	  '' \
 	  '  make run                             TUI' \
-	  '  make generate URL=... VIBE="..."     headless pipeline, log in output/' \
+	  '  make generate VIBE="..." [URL=...]  headless pipeline, log in output/' \
 	  '  make install                         builds and installs ~/.local/bin/melodias' \
 	  '  make image DIR=output/<slug>         regenerate the thumbnail of a finished run' \
 	  '  make judge DIR=output/<slug>         review a finished run with the judge' \
@@ -50,12 +50,15 @@ run:
 	$(CARGO) run
 
 generate:
-	@test -n "$(URL)" || { echo 'missing URL, for example: make generate URL="https://www.youtube.com/watch?v=..." VIBE="epic 8-bit orchestral finale"'; exit 2; }
 	@test -n "$(VIBE)" || { echo 'missing VIBE="..."'; exit 2; }
 	@mkdir -p "$(LOG_DIR)"
 	@$(CARGO) build --release
 	@log="$(LOG_DIR)/run-$$(date +%Y%m%d-%H%M%S).log"; \
-	  MELODIAS_LOG="$$log" $(BIN) "$(URL)" "$(VIBE)"
+	  if [ -n "$(URL)" ]; then \
+	    MELODIAS_LOG="$$log" $(BIN) "$(URL)" "$(VIBE)"; \
+	  else \
+	    MELODIAS_LOG="$$log" $(BIN) "$(VIBE)" $(if $(filter 1,$(NO_REFERENCE)),--no-reference); \
+	  fi
 
 build:
 	$(CARGO) build

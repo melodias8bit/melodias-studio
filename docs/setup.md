@@ -3,9 +3,9 @@
 ## Requirements
 
 - Rust 1.90+ (`rustup default stable`) to build from source.
-- `yt-dlp`, `ffmpeg` and `ffprobe` on `PATH`. `yt-dlp` pulls the timbre reference; the thumbnail and the track are generated from scratch.
+- `ffmpeg` and `ffprobe` on `PATH`. `yt-dlp` is only needed for a reference URL: it pulls the timbre reference, and a vibe-only run (`melodias '<vibe>' --no-reference`) skips the download. The thumbnail and the track are generated from scratch.
 - Three local HTTP services for the prompt, the image and the music, with their default ports in [Local services](#local-services).
-- `ssh` and `scp` only when the services run on another host or when the lifecycle commands need them.
+- `ssh` and `scp` only when the services run on another host, or when a reference is uploaded to another host. A local vibe-only run needs neither.
 - Node 24+ and pnpm only for the produced Remotion video.
 
 No particular GPU or model is required.

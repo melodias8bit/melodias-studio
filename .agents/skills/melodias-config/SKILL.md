@@ -73,7 +73,7 @@ variables that affect make targets, not the binary.
 | `IMAGE_REFERENCE_COUNT` | `image_reference_count` | `3` | References sent per generation |
 | `IMAGE_REFERENCE_CONCEPT` | `image_reference_concept` | empty | Forces a concept folder |
 | `IMAGE_SEED` | `image_seed` | random | Reproducible image batch |
-| `AUDIO_REFERENCE` | `audio_reference` | empty | Replaces the source window |
+| `AUDIO_REFERENCE` | `audio_reference` | empty | Replaces the source window; absent with no URL means vibe-only |
 | `REFERENCE_SEC` | `reference_sec` | `60` | Reference length after normalization |
 | `PIXABAY_API_KEY` | `pixabay_api_key` | empty | Key for `melodias refs fetch --source pixabay` |
 | `JUDGE_ENABLED` | `judge_enabled` | `true` | No key means no-op |
@@ -104,8 +104,14 @@ audio_start_cmd = ""
 audio_stop_cmd = ""
 ```
 
-`media::preflight` still requires `yt-dlp`, `ffmpeg`, `ffprobe` and `scp` on PATH even when SSH
-is disabled. `scp` is required unconditionally, so a missing scp fails before stage 1.
+`media::preflight` requires `ffmpeg` and `ffprobe` on PATH. It adds `yt-dlp` only when the run
+downloads a reference and `ssh`/`scp` only when a reference is pushed to a non-empty `SSH_HOST`,
+so a local vibe-only run needs neither.
+
+Without a URL and without `AUDIO_REFERENCE`, a run is vibe-only: stages 4 to 6 report `Skipped`,
+the ACE-Step request omits `reference_audio` and `meta.json` stores `audio.reference: "none"`.
+`melodias '<vibe>' --no-reference` forces that path even when `AUDIO_REFERENCE` is set; combining
+the flag with a URL is a usage error.
 
 Without start commands the pipeline does not manage the servers. Start them yourself and make
 sure the URLs answer before running.

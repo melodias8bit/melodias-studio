@@ -45,6 +45,7 @@ fn score_run(accepted: bool) -> RunScore {
     RunScore {
         rubric: crate::score::RUBRIC,
         dir: "/tmp/run".to_string(),
+        reference: Some("/models/ref/run.wav".to_string()),
         technical: 72.35,
         editorial: Some(67.0),
         total: 70.21,

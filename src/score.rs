@@ -67,6 +67,9 @@ pub struct CandidateScore {
 pub struct RunScore {
     pub rubric: &'static str,
     pub dir: String,
+    /// The stored `audio.reference`: a remote path, `none` for a vibe-only
+    /// run, or `None` when the field is absent in an older `meta.json`.
+    pub reference: Option<String>,
     pub technical: f64,
     pub editorial: Option<f64>,
     pub total: f64,
@@ -1308,6 +1311,14 @@ fn pool_path(dir: &Path, file: &str) -> PathBuf {
     dir.join("candidates").join(name)
 }
 
+/// The reference recorded by the pipeline. `none` marks a vibe-only run; a
+/// missing field is an older run and stays `None`.
+pub fn reference_from_meta(meta: &Value) -> Option<String> {
+    meta.pointer("/audio/reference")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
 /// Scores a finished run: every candidate, plus the final pair that the run
 /// actually produced. Writes nothing; the caller owns the report.
 pub fn score_run(dir: &Path) -> Result<RunScore> {
@@ -1418,6 +1429,7 @@ pub fn score_run(dir: &Path) -> Result<RunScore> {
     Ok(RunScore {
         rubric: RUBRIC,
         dir: dir.display().to_string(),
+        reference: reference_from_meta(&meta),
         technical,
         editorial: editorial.map(round2),
         total,

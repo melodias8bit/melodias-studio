@@ -38,8 +38,24 @@ fn attach_stderr(cmd: &mut Command) {
     }
 }
 
-pub fn preflight() -> Result<()> {
-    for bin in ["yt-dlp", "ffmpeg", "ffprobe", "scp"] {
+/// Which optional reference tools this run needs. `ffmpeg` and `ffprobe` are
+/// always required for the audio and video work.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Preflight {
+    pub download: bool,
+    pub upload: bool,
+}
+
+pub fn preflight(cfg: &crate::config::Config, needs: Preflight) -> Result<()> {
+    let mut tools = vec!["ffmpeg", "ffprobe"];
+    if needs.download {
+        tools.push("yt-dlp");
+    }
+    // A local reference needs neither ssh nor scp; only the remote push does.
+    if needs.upload && !cfg.ssh_host.trim().is_empty() {
+        tools.extend(["ssh", "scp"]);
+    }
+    for bin in tools {
         if which(bin).is_none() {
             bail!("{bin} is not on PATH");
         }

@@ -30,7 +30,46 @@ pub enum State {
     Pending,
     Running,
     Ok,
+    Skipped,
     Failed,
+}
+
+/// What the caller asked for before the reference is resolved: a vibe, an
+/// optional source URL and whether a reference may be used at all.
+#[derive(Clone, Debug)]
+pub struct RunSpec {
+    pub url: Option<String>,
+    pub vibe: String,
+    pub reference: bool,
+}
+
+/// How the run gets its timbre reference. `Source` downloads the URL first,
+/// `Local` normalizes `AUDIO_REFERENCE`, and `None` is the vibe-only request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReferencePlan {
+    None,
+    Source(String),
+    Local(PathBuf),
+}
+
+/// Resolution order: an explicit `--no-reference` wins, then `AUDIO_REFERENCE`,
+/// then the source URL. Without any of them the run is vibe-only.
+fn reference_plan(cfg: &Config, spec: &RunSpec) -> ReferencePlan {
+    if !spec.reference {
+        return ReferencePlan::None;
+    }
+    if !cfg.audio_reference.as_os_str().is_empty() {
+        return ReferencePlan::Local(cfg.audio_reference.clone());
+    }
+    match spec.url.as_deref().map(str::trim) {
+        Some(url) if !url.is_empty() => ReferencePlan::Source(url.to_string()),
+        _ => ReferencePlan::None,
+    }
+}
+
+/// The remote reference stored in `meta.json`; `none` marks a vibe-only run.
+fn reference_value(remote: Option<&str>) -> &str {
+    remote.unwrap_or("none")
 }
 
 #[derive(Clone, Debug)]
@@ -77,11 +116,10 @@ pub enum Msg {
 }
 
 /// Starts the run and returns the channel the UI uses to answer the review.
-pub fn spawn(cfg: Config, url: String, vibe: String, tx: Sender<Msg>) -> Sender<Selection> {
+pub fn spawn(cfg: Config, spec: RunSpec, tx: Sender<Msg>) -> Sender<Selection> {
     let (decision_tx, decision_rx) = channel();
     thread::spawn(move || {
-        let result =
-            run(&cfg, &url, &vibe, &tx, &decision_rx).map_err(|error| format!("{error:#}"));
+        let result = run(&cfg, &spec, &tx, &decision_rx).map_err(|error| format!("{error:#}"));
         let _ = tx.send(Msg::Done(result));
     });
     decision_tx
@@ -102,6 +140,11 @@ fn step<T>(tx: &Sender<Msg>, idx: usize, f: impl FnOnce() -> Result<T>) -> Resul
     }
 }
 
+/// Reports a stage that does not apply to this run, keeping the 11-stage layout.
+fn skip(tx: &Sender<Msg>, idx: usize) {
+    let _ = tx.send(Msg::Stage(idx, State::Skipped));
+}
+
 fn log(tx: &Sender<Msg>, text: impl Into<String>) {
     let _ = tx.send(Msg::Log(text.into()));
 }
@@ -115,17 +158,18 @@ pub fn stage_label(idx: usize, state: State) -> Option<String> {
         State::Pending => None,
         State::Running => Some(format!("▶ {number}/{total} {name}")),
         State::Ok => Some(format!("✔ {number}/{total} {name}")),
+        State::Skipped => Some(format!("- {number}/{total} {name} (skipped)")),
         State::Failed => Some(format!("✖ {number}/{total} {name}")),
     }
 }
 
 fn run(
     cfg: &Config,
-    url: &str,
-    vibe: &str,
+    spec: &RunSpec,
     tx: &Sender<Msg>,
     decisions: &Receiver<Selection>,
 ) -> Result<Outcome> {
+    let vibe = spec.vibe.as_str();
     let count = cfg.candidates.max(1);
     let slug = slugify(vibe);
     let root = cfg.out_dir.join(&slug);
@@ -143,7 +187,22 @@ fn run(
         tx,
         format!("audio seed {seed} · image seed {image_seed} · {count} candidates"),
     );
-    media::preflight()?;
+    let plan = reference_plan(cfg, spec);
+    let tools = match &plan {
+        ReferencePlan::None => media::Preflight {
+            download: false,
+            upload: false,
+        },
+        ReferencePlan::Source(_) => media::Preflight {
+            download: true,
+            upload: true,
+        },
+        ReferencePlan::Local(_) => media::Preflight {
+            download: false,
+            upload: true,
+        },
+    };
+    media::preflight(cfg, tools)?;
     video::preflight(cfg, vibe)?;
 
     let image_references =
@@ -248,32 +307,48 @@ fn run(
         ),
     );
 
-    let source = step(tx, 3, || media::download_audio(url, &work))?;
-    log(tx, format!("source: {}", source.display()));
-
-    let reference = step(tx, 4, || {
-        if cfg.audio_reference.as_os_str().is_empty() {
-            media::pick_reference(cfg, &source, &work)
-        } else {
-            media::prepare_reference(&cfg.audio_reference, &work, cfg.reference_sec)
+    let remote = match &plan {
+        ReferencePlan::None => {
+            skip(tx, 3);
+            skip(tx, 4);
+            skip(tx, 5);
+            log(tx, "reference: none (vibe-only)");
+            None
         }
-    })?;
-    let reference_origin = if cfg.audio_reference.as_os_str().is_empty() {
-        "source window"
-    } else {
-        "AUDIO_REFERENCE"
+        ReferencePlan::Source(url) => {
+            let source = step(tx, 3, || media::download_audio(url, &work))?;
+            log(tx, format!("source: {}", source.display()));
+            let reference = step(tx, 4, || media::pick_reference(cfg, &source, &work))?;
+            log(
+                tx,
+                format!(
+                    "reference (source window): {} ({:.0} s)",
+                    reference.display(),
+                    media::duration_secs(&reference)?
+                ),
+            );
+            let remote = step(tx, 5, || media::push_reference(cfg, &reference, &slug))?;
+            log(tx, format!("remote reference: {remote}"));
+            Some(remote)
+        }
+        ReferencePlan::Local(path) => {
+            skip(tx, 3);
+            let reference = step(tx, 4, || {
+                media::prepare_reference(path, &work, cfg.reference_sec)
+            })?;
+            log(
+                tx,
+                format!(
+                    "reference (AUDIO_REFERENCE): {} ({:.0} s)",
+                    reference.display(),
+                    media::duration_secs(&reference)?
+                ),
+            );
+            let remote = step(tx, 5, || media::push_reference(cfg, &reference, &slug))?;
+            log(tx, format!("remote reference: {remote}"));
+            Some(remote)
+        }
     };
-    log(
-        tx,
-        format!(
-            "reference ({reference_origin}): {} ({:.0} s)",
-            reference.display(),
-            media::duration_secs(&reference)?
-        ),
-    );
-
-    let remote = step(tx, 5, || media::push_reference(cfg, &reference, &slug))?;
-    log(tx, format!("remote reference: {remote}"));
 
     let mut audio_prompt = retry::Prompt::new(
         compose_audio_prompt(AudioBrief {
@@ -298,7 +373,7 @@ fn run(
             tx,
             dir: &candidates_dir,
             prompt: &mut audio_prompt,
-            reference: &remote,
+            reference: remote.as_deref(),
             seed,
             count: count as usize,
         })
@@ -408,7 +483,7 @@ fn run(
             cfg,
             clients::AudioRequest {
                 prompt: &audio_prompt.positive,
-                reference: &remote,
+                reference: remote.as_deref(),
                 seed: selected_audio.seed,
                 duration_sec: cfg.duration_sec,
                 steps: cfg.steps,
@@ -513,7 +588,7 @@ fn run(
 
         let meta = serde_json::json!({
             "slug": slug,
-            "source_url": url,
+            "source_url": spec.url.as_deref(),
             "vibe": vibe,
             "image_prompt": &image_prompt.positive,
             "seed": selected_audio.seed,
@@ -544,7 +619,7 @@ fn run(
                     "seed": selected_audio.seed,
                 },
                 "master": master,
-                "reference": remote,
+                "reference": reference_value(remote.as_deref()),
                 "file": final_audio.display().to_string(),
             },
             "video": video_entry(
@@ -756,7 +831,7 @@ struct AudioRound<'a> {
     tx: &'a Sender<Msg>,
     dir: &'a Path,
     prompt: &'a retry::Prompt,
-    reference: &'a str,
+    reference: Option<&'a str>,
     seed: u32,
     start: usize,
     count: usize,
@@ -930,7 +1005,7 @@ struct AudioPool<'a> {
     tx: &'a Sender<Msg>,
     dir: &'a Path,
     prompt: &'a mut retry::Prompt,
-    reference: &'a str,
+    reference: Option<&'a str>,
     seed: u32,
     count: usize,
 }

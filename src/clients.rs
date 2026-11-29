@@ -332,19 +332,31 @@ fn sanitize_json_controls(text: &str) -> String {
 /// duration, steps and sampler change.
 pub struct AudioRequest<'a> {
     pub prompt: &'a str,
-    pub reference: &'a str,
+    /// A remote WAV that conditions timbre; `None` is the vibe-only request.
+    pub reference: Option<&'a str>,
     pub seed: u32,
     pub duration_sec: u32,
     pub steps: u32,
     pub sampler: &'a str,
 }
 
-pub fn generate_audio(cfg: &Config, take: AudioRequest<'_>) -> Result<Vec<u8>> {
-    let url = format!("{}/v1/tasks/run", cfg.audio_url.trim_end_matches('/'));
-    // The server only forwards the nested `options` object to the ACE-Step
-    // parser. duration_sec, reference_audio and sampler_mode are ignored when
-    // they sit at the top level of `request`.
-    let body = json!({
+/// The request body for one take, shared by the drafts and the final. The
+/// server only forwards the nested `options` object to the ACE-Step parser.
+/// duration_sec, reference_audio and sampler_mode are ignored when they sit at
+/// the top level of `request`. A vibe-only take omits `reference_audio` and
+/// keeps every other field identical.
+pub(crate) fn audio_body(cfg: &Config, take: &AudioRequest<'_>) -> serde_json::Value {
+    let mut options = serde_json::Map::new();
+    if let Some(reference) = take.reference.filter(|value| !value.trim().is_empty()) {
+        options.insert("reference_audio".to_string(), json!(reference));
+    }
+    options.insert("duration_sec".to_string(), json!(take.duration_sec));
+    options.insert("sampler_mode".to_string(), json!(take.sampler));
+    options.insert(
+        "negative_prompt".to_string(),
+        json!(cfg.audio_negative_prompt),
+    );
+    json!({
         "model": cfg.audio_model,
         "request": {
             "route": "text2music",
@@ -352,14 +364,14 @@ pub fn generate_audio(cfg: &Config, take: AudioRequest<'_>) -> Result<Vec<u8>> {
             "seed": take.seed,
             "num_inference_steps": take.steps,
             "guidance_scale": cfg.guidance,
-            "options": {
-                "reference_audio": take.reference,
-                "duration_sec": take.duration_sec,
-                "sampler_mode": take.sampler,
-                "negative_prompt": cfg.audio_negative_prompt
-            }
+            "options": options,
         }
-    });
+    })
+}
+
+pub fn generate_audio(cfg: &Config, take: AudioRequest<'_>) -> Result<Vec<u8>> {
+    let url = format!("{}/v1/tasks/run", cfg.audio_url.trim_end_matches('/'));
+    let body = audio_body(cfg, &take);
     let resp: serde_json::Value = long_client()?
         .post(&url)
         .json(&body)
