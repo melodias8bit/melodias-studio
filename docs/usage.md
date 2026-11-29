@@ -84,7 +84,7 @@ make youtube DIR=output/<slug> ARGS=--opencode
 
 ### Judge
 
-Before the review, the run sends the three thumbnails and three 15 s clips to a multimodal model and preselects the best pair. The review screen opens with that image and audio selected and a yellow line with the score and reason. Press `Enter` to accept, or pick another pair.
+Before the review, the run sends the image and audio candidates (three per side by default, more after retry rounds) to a multimodal model as 768 px JPEGs and 15 s clips, and preselects the best pair. The review screen opens with that image and audio selected and a yellow line with the score and reason. Press `Enter` to accept, or pick another pair.
 
 The default backend is OpenCode Go with `gemini-4-argon`, which sees the images and hears the clips in a single call:
 
