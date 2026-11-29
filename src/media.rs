@@ -458,6 +458,7 @@ fn particle_overlay() -> (String, String) {
 /// zoom, glowing particles, an audio waveform and edge fades.
 pub fn assemble_video(
     cfg: &crate::config::Config,
+    preset: &crate::assembly::Preset,
     image: &Path,
     audio: &Path,
     dir: &Path,
@@ -468,22 +469,10 @@ pub fn assemble_video(
     }
     let width = cfg.video_width.max(320) & !1;
     let height = cfg.video_height.max(240) & !1;
-    let band = (height / 5).max(120);
-    let wave_height = (height / 6).max(90);
-    let fade_out_start = (total - 3.0).max(0.0);
     std::fs::create_dir_all(dir.join("work"))?;
     let sprite = particle_sprite(&dir.join("work"))?;
     let (particles, base) = particle_overlay();
-    let graph = format!(
-        "[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},\
-         zoompan=z='min(zoom+0.00015,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={width}x{height}:fps=30,\
-         drawbox=y=ih-{band}:w=iw:h={band}:color=black@0.22:t=fill[bg];\
-         {particles};\
-         [1:a]asplit=2[aout][awave];\
-         [awave]showwaves=s={width}x{wave_height}:mode=cline:rate=30:colors=0x56d4dd,format=rgba,colorchannelmixer=aa=0.55[wave];\
-         [{base}][wave]overlay=0:H-h-30:format=auto,\
-         fade=t=in:st=0:d=1.5,fade=t=out:st={fade_out_start:.3}:d=3,format=yuv420p[v]"
-    );
+    let graph = ffmpeg_graph(width, height, total, preset, &particles, &base);
     let out = dir.join("video.mp4");
     let mut cmd = Command::new("ffmpeg");
     cmd.args(["-v", "error", "-y", "-loop", "1", "-framerate", "30", "-i"])
@@ -517,6 +506,48 @@ pub fn assemble_video(
         bail!("ffmpeg failed while assembling the video");
     }
     Ok(out)
+}
+
+/// Builds the ffmpeg filter graph. Kept separate from the process call so the
+/// preset-dependent zoom and waveform can be tested without a render.
+pub(crate) fn ffmpeg_graph(
+    width: u32,
+    height: u32,
+    duration: f64,
+    preset: &crate::assembly::Preset,
+    particles: &str,
+    base: &str,
+) -> String {
+    let band = (height / 5).max(120);
+    let wave_height = (height / 6).max(90);
+    let fade_out_start = (duration - 3.0).max(0.0);
+    // The standard preset keeps the historical 0.00015 step and 1.08 ceiling.
+    let zoom_step = preset.zoom * 0.001875;
+    let zoom_max = 1.0 + preset.zoom;
+    format!(
+        "[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},\
+         zoompan=z='min(zoom+{step},{max})':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={width}x{height}:fps=30,\
+         drawbox=y=ih-{band}:w=iw:h={band}:color=black@0.22:t=fill[bg];\
+         {particles};\
+         [1:a]asplit=2[aout][awave];\
+         [awave]showwaves=s={width}x{wave_height}:mode={mode}:rate=30:colors=0x56d4dd,format=rgba,colorchannelmixer=aa=0.55[wave];\
+         [{base}][wave]overlay=0:H-h-30:format=auto,\
+         fade=t=in:st=0:d=1.5,fade=t=out:st={fade_out_start:.3}:d=3,format=yuv420p[v]",
+        step = format_number(zoom_step),
+        max = format_number(zoom_max),
+        mode = preset.waveform,
+    )
+}
+
+fn format_number(value: f64) -> String {
+    let mut text = format!("{value:.6}");
+    while text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    text
 }
 
 /// Runs an optional shell command on the GPU host. Empty commands are skipped.
@@ -574,14 +605,20 @@ pub fn duration_secs(path: &Path) -> Result<f64> {
 /// Renders the audio waveform used by the Remotion composition. It is the same
 /// ffmpeg `showwaves` line as the fast renderer; the black background
 /// disappears with `mix-blend-mode: screen` in the composition.
-pub fn waveform_overlay(audio: &Path, output: &Path, width: u32, height: u32) -> Result<()> {
+pub fn waveform_overlay(
+    audio: &Path,
+    output: &Path,
+    width: u32,
+    height: u32,
+    waveform: &str,
+) -> Result<()> {
     let total = duration_secs(audio)?;
     let width = width.max(320) & !1;
     let height = height.max(240) & !1;
     let wave = (height / 6).max(90);
     let top = height - wave - 30;
     let graph = format!(
-        "showwaves=s={width}x{wave}:mode=cline:rate=30:colors=0x56d4dd,\
+        "showwaves=s={width}x{wave}:mode={waveform}:rate=30:colors=0x56d4dd,\
          pad={width}:{height}:0:{top}:color=black,format=yuv420p"
     );
     let mut cmd = Command::new("ffmpeg");

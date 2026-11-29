@@ -15,20 +15,28 @@ export type MelodiasVideoProps = {
   durationSec: number;
   channel: string;
   particles?: 'both' | 'bokeh' | 'sparks';
+  zoom?: number;
 };
 
 export const MelodiasVideo: React.FC<MelodiasVideoProps> = ({
   channel,
   particles = 'both',
+  zoom = 0.08,
 }) => {
   const showBokeh = particles !== 'sparks';
   const showSparks = particles !== 'bokeh';
   const frame = useCurrentFrame();
   const {fps, durationInFrames} = useVideoConfig();
 
-  const zoom = interpolate(frame, [0, durationInFrames], [1.03, 1.1], {
-    extrapolateRight: 'clamp',
-  });
+  const scale = interpolate(
+    frame,
+    [0, durationInFrames],
+    // The 0.08 standard depth keeps the historical 1.10 end scale.
+    [1.03, 1.03 + zoom * 0.875],
+    {
+      extrapolateRight: 'clamp',
+    },
+  );
   const fadeIn = interpolate(frame, [0, fps * 1.5], [0, 1], {
     extrapolateRight: 'clamp',
   });
@@ -43,7 +51,7 @@ export const MelodiasVideo: React.FC<MelodiasVideoProps> = ({
     <AbsoluteFill style={{backgroundColor: 'black'}}>
       <AbsoluteFill
         style={{
-          transform: `scale(${zoom})`,
+          transform: `scale(${scale})`,
           filter: 'saturate(1.06) contrast(1.03)',
         }}
       >

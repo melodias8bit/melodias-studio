@@ -7,7 +7,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 
 use crate::{
-    clients, config::Config, history, judge, media, references, retry, score, video, youtube,
+    assembly, clients, config::Config, history, judge, media, references, retry, score, video,
+    youtube,
 };
 
 pub const STAGES: [&str; 11] = [
@@ -143,7 +144,7 @@ fn run(
         format!("audio seed {seed} · image seed {image_seed} · {count} candidates"),
     );
     media::preflight()?;
-    video::preflight(cfg)?;
+    video::preflight(cfg, vibe)?;
 
     let image_references =
         match references::images(&cfg.image_references, vibe, &cfg.image_reference_concept) {
@@ -463,8 +464,8 @@ fn run(
         let video::Rendered {
             file: video,
             renderer,
-            particles,
-        } = video::render(cfg, &final_image, &final_audio, &root, &mut |line| {
+            preset,
+        } = video::render(cfg, vibe, &final_image, &final_audio, &root, &mut |line| {
             log(tx, line)
         })?;
         let megabytes = std::fs::metadata(&video)
@@ -546,12 +547,12 @@ fn run(
                 "reference": remote,
                 "file": final_audio.display().to_string(),
             },
-            "video": {
-                "file": video.display().to_string(),
-                "size": format!("{}x{}", cfg.video_width, cfg.video_height),
-                "renderer": renderer,
-                "particles": particles,
-            },
+            "video": video_entry(
+                &video,
+                format!("{}x{}", cfg.video_width, cfg.video_height),
+                renderer,
+                &preset,
+            ),
             "youtube": {
                 "title": &youtube.title,
                 "description": &youtube.description,
@@ -598,6 +599,23 @@ fn run(
 
 /// The TUI selects with 1-9, so the pool never grows past nine per side.
 const MAX_POOL: usize = 9;
+
+/// The video block of `meta.json`, next to the renderer and the particle layer
+/// that the assembly preset selected.
+fn video_entry(
+    file: &Path,
+    size: String,
+    renderer: &str,
+    preset: &assembly::Preset,
+) -> serde_json::Value {
+    serde_json::json!({
+        "file": file.display().to_string(),
+        "size": size,
+        "renderer": renderer,
+        "particles": &preset.particles,
+        "preset": preset,
+    })
+}
 
 /// A candidate with its deterministic score, when scoring did not fail, and
 /// the prompt that produced it. The prompt is per candidate because a retry

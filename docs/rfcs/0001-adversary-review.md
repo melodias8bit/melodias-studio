@@ -1,6 +1,6 @@
 # Adversary review and video assembly
 
-Status: in progress. Phases 1, 2 and the cloud judge are implemented, and so is the assembly with ffmpeg and Remotion. The pipeline renders with Remotion by default; ffmpeg is the explicit fast path. The local hard gates are implemented as a first set (type, blank, text, duration, peak, leading silence, decode); palette distance, band balance, stable tempo and vocal detection stay unmeasured. The deterministic retry loop is specified in RFC 0002 and implemented. The judge preselects the pair and the TUI keeps the manual override.
+Status: in progress. Phases 1, 2 and the cloud judge are implemented, and so is the assembly with ffmpeg and Remotion plus the deterministic assembly preset. The pipeline renders with Remotion by default; ffmpeg is the explicit fast path. The local hard gates are implemented as a first set (type, blank, text, duration, peak, leading silence, decode); palette distance, band balance, stable tempo and vocal detection stay unmeasured. The deterministic retry loop is specified in RFC 0002 and implemented. The judge preselects the pair and the TUI keeps the manual override.
 
 ## Why
 
@@ -173,7 +173,7 @@ Two renderers, same inputs (chosen still and mastered track):
 
 Both write `video.mp4`. Remotion is the pipeline default; `VIDEO_RENDERER=ffmpeg` or `melodias video` keeps the fast cut, and a previous video is kept as `video-ffmpeg.mp4` when re-rendering.
 
-The assembly agent that picks a preset from the vibe is still pending.
+The assembly preset that picks particles, zoom and waveform from the vibe is implemented as a deterministic keyword mapping.
 
 ## Data model
 
