@@ -66,6 +66,20 @@ fn an_explicit_preset_overrides_the_vibe() {
 }
 
 #[test]
+fn the_setting_is_trimmed_and_case_insensitive() {
+    let preset = choose("epic battle", "  CALM  ", "both").unwrap();
+    assert_eq!(preset.id, "calm");
+    assert_eq!(preset.reason, "ASSEMBLY_PRESET=calm");
+}
+
+#[test]
+fn manual_mode_defaults_to_both_particles() {
+    let preset = choose("anything", "manual", "").unwrap();
+    assert_eq!(preset.particles, "both");
+    assert_eq!(preset.reason, "manual mode: VIDEO_PARTICLES=both");
+}
+
+#[test]
 fn manual_mode_keeps_the_configured_particles() {
     let preset = choose("epic battle", "manual", "sparks").unwrap();
     assert_eq!(preset.id, "manual");
