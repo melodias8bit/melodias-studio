@@ -12,4 +12,4 @@ permissions:
 
 jobs:
   gate:
-    uses: Dyallab/.github/.github/workflows/gate.yml@47c26100e9843c8157118bd452c812dd130aa674 # v1.0.0
+    uses: Dyallab/.github/.github/workflows/gate.yml@ee8ab70fae9d01f9b348d4051588e9d1e19c9225 # v1.0.0
