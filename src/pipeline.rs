@@ -600,9 +600,6 @@ fn run(
 /// The TUI selects with 1-9, so the pool never grows past nine per side.
 const MAX_POOL: usize = 9;
 
-/// A candidate with its deterministic score, when scoring did not fail, and
-/// the prompt that produced it. The prompt is per candidate because a retry
-/// round can change it.
 /// The video block of `meta.json`, next to the renderer and the particle layer
 /// that the assembly preset selected.
 fn video_entry(
@@ -620,6 +617,9 @@ fn video_entry(
     })
 }
 
+/// A candidate with its deterministic score, when scoring did not fail, and
+/// the prompt that produced it. The prompt is per candidate because a retry
+/// round can change it.
 struct Scored {
     candidate: Candidate,
     side: Option<score::SideScore>,
