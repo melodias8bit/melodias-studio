@@ -404,15 +404,19 @@ fn run_youtube(cfg: config::Config, args: &[String]) -> io::Result<()> {
         generated
     };
     std::fs::write(&file, &metadata.description)?;
+    let tags_file = dir.join("tags.txt");
+    std::fs::write(&tags_file, youtube::tags_line(&metadata.hashtags))?;
     meta["youtube"] = serde_json::json!({
         "title": &metadata.title,
         "description": &metadata.description,
         "hashtags": &metadata.hashtags,
         "file": file.display().to_string(),
+        "tags": tags_file.display().to_string(),
     });
     std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta)?)?;
     println!("youtube: {}", metadata.title);
     println!("path: {}", file.display());
+    println!("tags: {}", tags_file.display());
     println!("hashtags: {}", metadata.hashtags.join(" "));
     println!();
     print!("{}", metadata.description);
@@ -838,6 +842,7 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
     let mut target: Option<String> = None;
     let mut sec = 32.0;
     let mut start: Option<f64> = None;
+    let mut focus = 0.5;
     let mut platform: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
@@ -863,6 +868,14 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
                     eprintln!("invalid --start {}", args[i]);
                     std::process::exit(2);
                 }));
+            }
+            "--focus" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("{SHORT_USAGE}");
+                    std::process::exit(2);
+                }
+                focus = parse_focus(&args[i]);
             }
             "--platform" => {
                 i += 1;
@@ -929,7 +942,7 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
         .map_err(|error| io::Error::other(format!("{error:#}")))?;
     let (title, subtitle, vibe, hashtags) = short_copy(&dir);
     let out = dir.join("short.mp4");
-    media::assemble_short(&image, &clip, &out, &title, &subtitle)
+    media::assemble_short(&image, &clip, &out, &title, &subtitle, focus)
         .map_err(|error| io::Error::other(format!("{error:#}")))?;
     let platforms: Vec<String> = match platform.clone() {
         Some(value) => vec![value],
@@ -950,6 +963,9 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
     let caption_path = dir.join("short.txt");
     std::fs::write(&caption_path, &caption)
         .map_err(|error| io::Error::other(format!("{error:#}")))?;
+    let tags_path = dir.join("tags.txt");
+    std::fs::write(&tags_path, youtube::tags_line(&hashtags))
+        .map_err(|error| io::Error::other(format!("{error:#}")))?;
     let meta_path = dir.join("meta.json");
     if let Ok(text) = std::fs::read_to_string(&meta_path)
         && let Ok(mut meta) = serde_json::from_str::<serde_json::Value>(&text)
@@ -958,7 +974,9 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
             "file": out.display().to_string(),
             "start_sec": start,
             "duration_sec": sec,
+            "focus": focus,
             "caption": caption_path.display().to_string(),
+            "tags": tags_path.display().to_string(),
             "platforms": platforms,
         });
         if let Ok(pretty) = serde_json::to_vec_pretty(&meta) {
@@ -967,11 +985,31 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
     }
     println!("short: {} (start {start:.1}s, {sec:.0}s)", out.display());
     println!("caption: {}", caption_path.display());
+    println!("tags: {}", tags_path.display());
     Ok(())
 }
 
 /// Usage for `melodias short`, kept in one place so every flag error matches.
-const SHORT_USAGE: &str = "usage: melodias short <output-dir> [--sec 32] [--start 103.0] [--platform tiktok|shorts|reels]";
+const SHORT_USAGE: &str = "usage: melodias short <output-dir> [--sec 32] [--start 103.0] [--focus 0.32|left|center|right] [--platform tiktok|shorts|reels]";
+
+/// Horizontal focus for the vertical crop: 0.0 is the left edge, 1.0 the
+/// right edge, 0.5 centered. `left`, `center` and `right` are shortcuts.
+fn parse_focus(raw: &str) -> f64 {
+    let parsed = match raw.to_ascii_lowercase().as_str() {
+        "left" => Some(0.25),
+        "center" => Some(0.5),
+        "right" => Some(0.75),
+        other => other.parse::<f64>().ok(),
+    };
+    match parsed {
+        Some(value) if (0.0..=1.0).contains(&value) => value,
+        _ => {
+            eprintln!("invalid --focus {raw}");
+            eprintln!("{SHORT_USAGE}");
+            std::process::exit(2);
+        }
+    }
+}
 
 /// Title, overlay subtitle, vibe and hashtags for the vertical cut and its
 /// caption, read from a finished run.

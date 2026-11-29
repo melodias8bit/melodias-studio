@@ -53,15 +53,17 @@ The video is the chosen still with a slow zoom, glowing pixel particles, the aud
 ```bash
 melodias short output/<slug>
 melodias short output/<slug> --sec 32 --platform tiktok
+melodias short output/<slug> --sec 32 --start 93.1 --focus 0.31
 # or
 make short DIR=output/<slug>
+make short DIR=output/<slug> ARGS="--sec 32 --focus left"
 ```
 
-The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is. See [video.md](video.md).
+The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is. It also writes `tags.txt` with the run hashtags comma-separated and without `#`, ready for the YouTube tags field. `--focus` shifts the horizontal crop when the character is off-center (`left`, `center`, `right`, or 0.0 to 1.0; default 0.5). See [video.md](video.md).
 
 ### YouTube copy
 
-Every finished run leaves `youtube.txt` next to the video. It is the full description, ready to paste into the upload form, and ends with the hashtags on the last line. The title is stored in `meta.json` under `youtube.title` and printed in the run log when the file is written.
+Every finished run leaves `youtube.txt` next to the video. It is the full description, ready to paste into the upload form, and ends with the hashtags on the last line. Next to it, `tags.txt` holds the same hashtags comma-separated and without `#`, ready for the tags field. The title is stored in `meta.json` under `youtube.title` and printed in the run log when the file is written.
 
 The pipeline asks llama-server for the title, the two opening paragraphs and 6 to 8 hashtags while it is already loaded for the thumbnail prompt, so the copy costs no extra model load. If the answer is missing or not valid JSON, the run keeps a static template and uses the vibe as the title instead of failing. The fixed project block and the `#8BitMusic` family of tags live in `src/youtube.rs`; edit that file to change the channel copy for every future run. The three tool lines take their model labels from `IMAGE_MODEL`, `AUDIO_MODEL` and `CREATIVE_MODEL`.
 
@@ -282,6 +284,7 @@ output/<slug>/
 ├── video-ffmpeg.mp4  # only when Remotion rendered over the fast version
 ├── short.mp4      # 1080x1920 vertical cut for TikTok and Shorts
 ├── short.txt      # paste-ready English captions per platform
+├── tags.txt       # same short tags, comma-separated without #
 └── work/          # source, reference and final take
 ```
 

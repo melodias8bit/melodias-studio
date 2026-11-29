@@ -60,9 +60,12 @@ melodias short output/<slug>
 # or
 make short DIR=output/<slug>
 make short DIR=output/<slug> ARGS="--sec 32 --start 103 --platform tiktok"
+make short DIR=output/<slug> ARGS="--sec 32 --start 93.1 --focus 0.31"
 ```
 
-It writes `short.mp4` plus `work/short-audio.mp3` and records `video.short` with `start_sec` in `meta.json`. It also writes `short.txt` with paste-ready English captions: TikTok and YouTube Shorts sections by default, or a single section with `--platform tiktok|shorts|reels`. The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is.
+It writes `short.mp4` plus `work/short-audio.mp3` and records `video.short` with `start_sec` and `focus` in `meta.json`.
+
+It writes `short.mp4` plus `work/short-audio.mp3` and records `video.short` with `start_sec` in `meta.json`. It also writes `short.txt` with paste-ready English captions: TikTok and YouTube Shorts sections by default, or a single section with `--platform tiktok|shorts|reels`. The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is. It also writes `tags.txt` with the run hashtags comma-separated and without `#`, ready for the YouTube tags field.
 
 The 1080p overlay clips live in `video/public/overlays/` and are committed. The 4K masters in `assets/videos/` are local only and ignored by git.
 

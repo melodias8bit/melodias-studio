@@ -180,3 +180,21 @@ fn falls_back_to_default_tags_and_article() {
     assert!(caption.contains("An epic orchestral battle."));
     assert!(caption.contains("#8bit #chiptune #pixelart #retrogaming #gamingmusic"));
 }
+
+#[test]
+fn tags_line_matches_the_run_hashtags_without_hashes() {
+    let tags = tags_line(&[
+        "#8BitMusic".to_string(),
+        "#GamingMusic".to_string(),
+        "#ChillMusic".to_string(),
+        "#PixelArt".to_string(),
+        "#RetroGaming".to_string(),
+        "#NostalgicMusic".to_string(),
+    ]);
+    assert_eq!(
+        tags,
+        "8BitMusic, GamingMusic, ChillMusic, PixelArt, RetroGaming, NostalgicMusic"
+    );
+    assert!(!tags.contains('#'));
+    assert_eq!(tags_line(&[]), "");
+}
