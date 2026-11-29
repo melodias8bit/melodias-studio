@@ -14,8 +14,14 @@ fail() {
 targets=$(grep -m1 '^\.PHONY' "$root/Makefile" | sed 's/^\.PHONY: //')
 ignore='^(the|a|an|two|sure|sense|target|targets|it|this|that|them)$'
 
-shopt -s globstar nullglob
-files=("$root"/docs/**/*.md "$root"/dashboard/README.md)
+shopt -s nullglob
+files=()
+while IFS= read -r md; do
+  files+=("$md")
+done < <(find "$root/docs" -name '*.md' -type f 2>/dev/null)
+if [ -f "$root/dashboard/README.md" ]; then
+  files+=("$root/dashboard/README.md")
+fi
 for file in "${files[@]}"; do
   while IFS=: read -r line match; do
     target=${match#make }
