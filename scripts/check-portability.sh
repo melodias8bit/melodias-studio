@@ -57,6 +57,13 @@ while IFS= read -r file; do
   if grep -n -E '(^|[^a-z-])which +[a-z]' "$file" >/dev/null; then
     report "$file uses which (use command -v instead)"
   fi
+  # shopt -s globstar and ** globs need bash 4+; stock macOS bash is 3.2.
+  if grep -n -E '(^|[^a-z-])shopt +-s +globstar' "$file" >/dev/null; then
+    report "$file enables globstar (needs bash 4+, stock macOS bash is 3.2; use find instead)"
+  fi
+  if grep -n -F '**/' "$file" >/dev/null; then
+    report "$file uses a **/ glob (needs globstar, i.e. bash 4+; use find instead)"
+  fi
   # Hardcoded interpreters break on systems without /bin/bash (e.g. NixOS).
   first=$(head -n 1 "$file")
   if [ "$first" != "#!/usr/bin/env bash" ]; then
