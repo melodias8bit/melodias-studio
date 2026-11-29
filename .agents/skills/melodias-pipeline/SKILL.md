@@ -31,7 +31,7 @@ suggestion, or `default` when the judge did not answer. The TUI starts on the sa
 allows `1-9`, `Tab` and `Enter` overrides.
 
 Before stage 1, `run` calls `media::preflight()` (yt-dlp, ffmpeg, ffprobe and scp on PATH) and
-`video::preflight()` (Remotion project, pnpm and overlays when the renderer is Remotion). Both
+`video::preflight()` (Remotion project, pnpm and the overlays selected by `ASSEMBLY_PRESET`, or by `VIDEO_PARTICLES` in `manual` mode, when the renderer is Remotion). Both
 fail early on purpose so a missing tool does not waste GPU time.
 
 ## The 11 stages
@@ -113,7 +113,8 @@ output/<slug>/
   `image.file`
 - `audio.model`, `audio.prompt`, `audio.negative_prompt`, `audio.draft`, `audio.final`,
   `audio.master`, `audio.reference`, `audio.file`
-- `video.file`, `video.size`, `video.renderer`, `video.particles`
+- `video.file`, `video.size`, `video.renderer`, `video.particles`, `video.preset`
+  (`id`, `particles`, `zoom`, `waveform`, `reason`)
 - `youtube.title`, `youtube.description`, `youtube.hashtags`, `youtube.file`
 - `retry.rounds`, `retry.image_rounds`, `retry.audio_rounds`, `retry.stop`,
   `retry.patches[]`

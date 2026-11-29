@@ -140,3 +140,20 @@ fn the_judge_brief_keeps_measurable_losses() {
     assert!(brief.contains("audio 1: AUD_BUILD"));
     assert!(!brief.contains("IMG_SATURATION"));
 }
+
+#[test]
+fn the_video_meta_records_the_preset_and_its_reason() {
+    let preset = assembly::choose("epic 8bit battle", "auto", "both").unwrap();
+    let video = video_entry(
+        Path::new("output/battle/video.mp4"),
+        "1920x1080".to_string(),
+        "remotion",
+        &preset,
+    );
+    assert_eq!(video["renderer"], "remotion");
+    assert_eq!(video["particles"], video["preset"]["particles"]);
+    assert_eq!(video["preset"]["id"], "driving");
+    assert_eq!(video["preset"]["zoom"], 0.12);
+    assert_eq!(video["preset"]["waveform"], "bars");
+    assert!(video["preset"]["reason"].as_str().unwrap().contains("epic"));
+}

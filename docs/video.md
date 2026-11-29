@@ -21,9 +21,9 @@ It is used only when requested. The pipeline does not fall back to it.
 The `video/` project renders a richer composition in about twelve minutes:
 
 - Slow zoom on the still.
-- Bokeh and spark overlays from `assets/videos/`, screen blended and selectable with `VIDEO_PARTICLES` (`both` by default, `bokeh` or `sparks`).
+- Bokeh and spark overlays from `assets/videos/`, screen blended and chosen by the assembly preset (`VIDEO_PARTICLES` is the `manual` override).
 - A bird layer clipped to the sky.
-- The same `showwaves` waveform line as the fast renderer, rendered by ffmpeg as a screen-blended overlay.
+- The same `showwaves` waveform line as the fast renderer, with the preset waveform mode, rendered by ffmpeg as a screen-blended overlay.
 - A subtle channel label and fades.
 
 The pipeline uses this renderer at the end of every run. If `video/node_modules` or `pnpm` is missing, the run fails in the preflight, before the GPU work, with the command to fix it. There is no silent fallback.
@@ -35,7 +35,21 @@ cd ..
 melodias render output/<slug>
 ```
 
-`melodias render` copies the still and track into `video/public/current/`, writes `video/props.json` with the duration, channel and particles, renders the waveform overlay from the audio, and runs `pnpm exec remotion render` with four workers. The previous `video.mp4` is kept as `video-ffmpeg.mp4`.
+`melodias render` copies the still and track into `video/public/current/`, writes `video/props.json` with the duration, channel, particles and zoom, renders the waveform overlay from the audio, and runs `pnpm exec remotion render` with four workers. The previous `video.mp4` is kept as `video-ffmpeg.mp4`.
+
+## Assembly presets
+
+Before either renderer runs, the assembly preset reads the vibe and picks the particle layer, the zoom depth and the waveform style. The mapping is deterministic: no model call is involved.
+
+| Preset | Vibe keywords | Particles | Zoom | Waveform |
+| --- | --- | --- | --- | --- |
+| `calm` | `calm`, `chill`, `soft`, `slow`, `lullaby`, `dream`, `ambient`, `relax` | `bokeh` | `0.04` | `p2p` |
+| `standard` | no keyword matched | `both` | `0.08` | `cline` |
+| `driving` | `epic`, `fast`, `battle`, `power`, `drums`, `dance`, `storm` | `sparks` | `0.12` | `bars` |
+
+The earliest keyword in the vibe wins, so `gentle chase` is calm and `epic calm` is driving. `ASSEMBLY_PRESET` forces `calm`, `driving` or `standard`. `ASSEMBLY_PRESET=manual` keeps the old behavior: `VIDEO_PARTICLES` (`both`, `bokeh` or `sparks`) with the standard zoom and `cline` waveform. The resolved preset is recorded under `video.preset` in `meta.json`, next to `video.particles`, with the matched keyword, `ASSEMBLY_PRESET`, or `manual mode` as its `reason`.
+
+The preset never changes the output shape: width, height, 30 fps, codec, audio and duration stay as configured. On the ffmpeg path it changes the `zoompan` step and ceiling and the `showwaves` mode; the generic sprite particles stay the same. On Remotion it changes the particle overlay, the zoom depth and the waveform overlay.
 
 ## Short (TikTok vertical)
 
@@ -74,5 +88,4 @@ The 1080p overlay clips live in `video/public/overlays/` and are committed. The 
 
 ## Open items
 
-- The assembly agent that picks a preset from the vibe is still a design item.
 - Title and channel overlays are fixed; they can move to `config.toml` when the video gets more settings.

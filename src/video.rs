@@ -8,41 +8,45 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::assembly::{self, Preset};
 use crate::config::Config;
 use crate::media;
 
 pub struct Rendered {
     pub file: PathBuf,
     pub renderer: &'static str,
-    pub particles: String,
+    pub preset: Preset,
 }
 
 /// Checks the renderer before the GPU work starts, so a missing Remotion
-/// project does not waste a whole run.
-pub fn preflight(cfg: &Config) -> Result<()> {
+/// project does not waste a whole run. The preset is resolved here too, so an
+/// invalid `ASSEMBLY_PRESET` fails early.
+pub fn preflight(cfg: &Config, vibe: &str) -> Result<()> {
+    let preset = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles)?;
     if renderer(cfg)? == "ffmpeg" {
         return Ok(());
     }
-    check_remotion(cfg, particles_value(&cfg.video_particles)?)
+    check_remotion(cfg, &preset.particles)
 }
 
 pub fn render(
     cfg: &Config,
+    vibe: &str,
     image: &Path,
     audio: &Path,
     dir: &Path,
     log: &mut dyn FnMut(&str),
 ) -> Result<Rendered> {
+    let preset = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles)?;
     if renderer(cfg)? == "ffmpeg" {
-        let file = media::assemble_video(cfg, image, audio, dir)?;
+        let file = media::assemble_video(cfg, &preset, image, audio, dir)?;
         return Ok(Rendered {
             file,
             renderer: "ffmpeg",
-            particles: String::new(),
+            preset,
         });
     }
 
-    let particles = particles_value(&cfg.video_particles)?.to_string();
     let output = dir.join("video.mp4");
     if output.is_file() {
         std::fs::copy(&output, dir.join("video-ffmpeg.mp4"))
@@ -53,9 +57,10 @@ pub fn render(
         std::fs::create_dir_all(parent)?;
     }
     log(&format!(
-        "remotion: rendering with particles={particles}, this takes about 12 minutes"
+        "remotion: rendering with preset={} particles={} zoom={} waveform={}, this takes about 12 minutes",
+        preset.id, preset.particles, preset.zoom, preset.waveform
     ));
-    if let Err(error) = render_remotion(cfg, image, audio, &temp, log) {
+    if let Err(error) = render_remotion_with(cfg, &preset, image, audio, &temp, log) {
         let _ = std::fs::remove_file(&temp);
         return Err(error);
     }
@@ -69,14 +74,28 @@ pub fn render(
     Ok(Rendered {
         file: output,
         renderer: "remotion",
-        particles,
+        preset,
     })
 }
 
 /// Explicit Remotion render for `melodias render`, regardless of
-/// `VIDEO_RENDERER`.
+/// `VIDEO_RENDERER`. Returns the preset it used so the caller can record it.
 pub fn render_remotion(
     cfg: &Config,
+    vibe: &str,
+    image: &Path,
+    audio: &Path,
+    output: &Path,
+    log: &mut dyn FnMut(&str),
+) -> Result<Preset> {
+    let preset = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles)?;
+    render_remotion_with(cfg, &preset, image, audio, output, log)?;
+    Ok(preset)
+}
+
+fn render_remotion_with(
+    cfg: &Config,
+    preset: &Preset,
     image: &Path,
     audio: &Path,
     output: &Path,
@@ -88,8 +107,7 @@ pub fn render_remotion(
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let particles = particles_value(&cfg.video_particles)?;
-    check_remotion(cfg, particles)?;
+    check_remotion(cfg, &preset.particles)?;
     let project = project_dir(cfg);
     let current = project.join("public").join("current");
     std::fs::create_dir_all(&current)?;
@@ -100,6 +118,7 @@ pub fn render_remotion(
         &current.join("waveform.mp4"),
         cfg.video_width,
         cfg.video_height,
+        preset.waveform,
     )
     .context("rendering the waveform overlay")?;
     let duration = media::duration_secs(audio)?;
@@ -109,12 +128,17 @@ pub fn render_remotion(
         serde_json::to_vec(&serde_json::json!({
             "durationSec": duration,
             "channel": "melodias8bit",
-            "particles": particles,
+            "particles": &preset.particles,
+            "zoom": preset.zoom,
         }))?,
     )?;
     log(&format!(
-        "remotion: rendering {} with particles={particles}",
-        output.display()
+        "remotion: rendering {} with preset={} particles={} zoom={} waveform={}",
+        output.display(),
+        preset.id,
+        preset.particles,
+        preset.zoom,
+        preset.waveform
     ));
     let mut cmd = Command::new("pnpm");
     cmd.current_dir(&project)

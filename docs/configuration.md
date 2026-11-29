@@ -36,7 +36,8 @@ cp config.example.toml ~/.config/melodias-studio/config.toml
 | `WIDTH` / `HEIGHT` | `1280` / `720` | thumbnail size |
 | `VIDEO_WIDTH` / `VIDEO_HEIGHT` | `1920` / `1080` | final video canvas |
 | `VIDEO_RENDERER` | `remotion` | `remotion` or `ffmpeg`; ffmpeg is explicit only |
-| `VIDEO_PARTICLES` | `both` | `both`, `bokeh` or `sparks` in the Remotion composition |
+| `VIDEO_PARTICLES` | `both` | `both`, `bokeh` or `sparks` in `manual` assembly mode |
+| `ASSEMBLY_PRESET` | `auto` | `auto`, `calm`, `driving`, `standard` or `manual`; `auto` reads the vibe |
 | `VIDEO_PROJECT` | `video` | Remotion project path, relative to the working directory |
 | `JUDGE_ENABLED` | `true` | runs the judge when the provider has a key |
 | `JUDGE_PROVIDER` | `auto` | `opencode`, `openrouter` or `auto` (OpenCode when its key is set) |
@@ -94,7 +95,9 @@ The channel medium is a hard rule: the audio prompt always gets `AUDIO_STYLE`, e
 
 An empty environment variable is ignored, so to run locally use `ssh_host = ""` in `config.toml` instead of `SSH_HOST=`.
 
-The pipeline renders with Remotion by default. Before the GPU stages it checks `VIDEO_PROJECT`, `pnpm` and the overlays selected by `VIDEO_PARTICLES`; if something is missing the run fails there with the command to fix it. It never falls back to ffmpeg on its own. `VIDEO_RENDERER=ffmpeg` or `melodias video <dir>` is the explicit fast path.
+The pipeline renders with Remotion by default. Before the GPU stages it checks `VIDEO_PROJECT`, `pnpm` and the overlays selected by `ASSEMBLY_PRESET` (or `VIDEO_PARTICLES` in `manual` mode); if something is missing the run fails there with the command to fix it. It never falls back to ffmpeg on its own. `VIDEO_RENDERER=ffmpeg` or `melodias video <dir>` is the explicit fast path.
+
+The assembly preset reads the vibe before rendering. `auto` picks `calm` for words like `chill`, `soft` or `lullaby`, `driving` for words like `epic`, `battle` or `fast`, and `standard` when no keyword matches; the earliest keyword wins. `ASSEMBLY_PRESET=calm|driving|standard` forces one, and `manual` keeps the old `VIDEO_PARTICLES` behavior with the standard zoom and waveform. The choice and its reason are recorded under `video.preset` in `meta.json`.
 
 ## Reference library
 

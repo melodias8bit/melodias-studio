@@ -1,4 +1,5 @@
 mod app;
+mod assembly;
 mod backfill;
 mod banner;
 mod chip;
@@ -645,22 +646,28 @@ fn run_render(cfg: config::Config, args: &[String]) -> io::Result<()> {
         }
     }
     std::fs::create_dir_all(dir.join("work"))?;
+    let meta_path = dir.join("meta.json");
+    let mut meta = std::fs::read_to_string(&meta_path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let vibe = meta
+        .as_ref()
+        .and_then(|value| value["vibe"].as_str())
+        .unwrap_or("");
     let temp = dir.join("work").join("video-remotion.mp4");
-    video::render_remotion(&cfg, &image, &audio, &temp, &mut |line| println!("{line}"))
-        .map_err(|error| io::Error::other(format!("{error:#}")))?;
+    let preset = video::render_remotion(&cfg, vibe, &image, &audio, &temp, &mut |line| {
+        println!("{line}")
+    })
+    .map_err(|error| io::Error::other(format!("{error:#}")))?;
     let output = dir.join("video.mp4");
     if output.is_file() {
         let _ = std::fs::copy(&output, dir.join("video-ffmpeg.mp4"));
     }
     std::fs::rename(&temp, &output)?;
-    let particles = video::particles_value(&cfg.video_particles)
-        .map_err(|error| io::Error::other(format!("{error:#}")))?;
-    let meta_path = dir.join("meta.json");
-    if let Ok(text) = std::fs::read_to_string(&meta_path)
-        && let Ok(mut meta) = serde_json::from_str::<serde_json::Value>(&text)
-    {
+    if let Some(meta) = meta.as_mut() {
         meta["video"]["renderer"] = serde_json::json!("remotion");
-        meta["video"]["particles"] = serde_json::json!(particles);
+        meta["video"]["particles"] = serde_json::json!(preset.particles);
+        meta["video"]["preset"] = serde_json::to_value(&preset)?;
         meta["video"]["file"] = serde_json::json!(output.display().to_string());
         std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta)?)?;
     }
@@ -764,13 +771,15 @@ fn run_image(cfg: config::Config, args: &[String]) -> io::Result<()> {
 
     println!("image: {}", thumbnail.display());
     let audio = dir.join("audio.mp3");
-    let rendered = video::render(&cfg, &thumbnail, &audio, &dir, &mut |line| {
+    let vibe = meta["vibe"].as_str().unwrap_or("").to_string();
+    let rendered = video::render(&cfg, &vibe, &thumbnail, &audio, &dir, &mut |line| {
         println!("{line}")
     })
     .map_err(|error| io::Error::other(format!("{error:#}")))?;
     meta["video"]["file"] = serde_json::json!(rendered.file.display().to_string());
     meta["video"]["renderer"] = serde_json::json!(rendered.renderer);
-    meta["video"]["particles"] = serde_json::json!(rendered.particles);
+    meta["video"]["particles"] = serde_json::json!(rendered.preset.particles);
+    meta["video"]["preset"] = serde_json::to_value(&rendered.preset)?;
     std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta)?)?;
     println!("video: {}", rendered.file.display());
     Ok(())
@@ -796,8 +805,28 @@ fn run_video(cfg: config::Config, args: &[String]) -> io::Result<()> {
             std::process::exit(2);
         }
     }
-    let video = media::assemble_video(&cfg, &image, &audio, &dir)
-        .map_err(|error| io::Error::other(format!("{error:#}")))?;
+    let video = {
+        let meta_path = dir.join("meta.json");
+        let mut meta = std::fs::read_to_string(&meta_path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+        let vibe = meta
+            .as_ref()
+            .and_then(|value| value["vibe"].as_str())
+            .unwrap_or("");
+        let preset = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles)
+            .map_err(|error| io::Error::other(format!("{error:#}")))?;
+        let video = media::assemble_video(&cfg, &preset, &image, &audio, &dir)
+            .map_err(|error| io::Error::other(format!("{error:#}")))?;
+        if let Some(meta) = meta.as_mut() {
+            meta["video"]["file"] = serde_json::json!(video.display().to_string());
+            meta["video"]["renderer"] = serde_json::json!("ffmpeg");
+            meta["video"]["particles"] = serde_json::json!(preset.particles);
+            meta["video"]["preset"] = serde_json::to_value(&preset)?;
+            std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta)?)?;
+        }
+        video
+    };
     println!("video: {}", video.display());
     Ok(())
 }

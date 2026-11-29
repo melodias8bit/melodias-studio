@@ -51,7 +51,8 @@
 # video_width = 1920
 # video_height = 1080
 # video_renderer = "remotion"   # remotion | ffmpeg; ffmpeg is explicit only
-# video_particles = "both"      # both | bokeh | sparks
+# video_particles = "both"      # both | bokeh | sparks; used by manual mode
+# assembly_preset = "auto"       # auto | calm | driving | standard | manual
 # video_project = "video"
 # image_steps = 20
 # image_seed = 42

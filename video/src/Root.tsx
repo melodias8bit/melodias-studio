@@ -14,6 +14,7 @@ export const RemotionRoot = () => {
         durationSec: 210,
         channel: 'melodias8bit',
         particles: 'both',
+        zoom: 0.08,
       }}
       calculateMetadata={({props}) => ({
         durationInFrames: Math.max(1, Math.round(props.durationSec * 30)),
