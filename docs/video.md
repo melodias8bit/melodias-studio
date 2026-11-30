@@ -60,7 +60,10 @@ melodias short output/<slug>
 # or
 make short DIR=output/<slug>
 make short DIR=output/<slug> ARGS="--sec 32 --start 103 --platform tiktok"
+make short DIR=output/<slug> ARGS="--sec 32 --start 103 --focus 0.31"
 ```
+
+Use `--focus left|center|right` (0.25, 0.5, 0.75) or a 0.0-1.0 float when the character sits off-center; the crop and the slow zoom both track that point. The default is `center`.
 
 It writes `short.mp4` plus `work/short-audio.mp3` and records `video.short` with `start_sec` in `meta.json`. It also writes `short.txt` with paste-ready English captions: TikTok and YouTube Shorts sections by default, or a single section with `--platform tiktok|shorts|reels`. The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is.
 
