@@ -67,11 +67,12 @@ The video is the chosen still with a slow zoom, glowing pixel particles, the aud
 ```bash
 melodias short output/<slug>
 melodias short output/<slug> --sec 32 --platform tiktok
+melodias short output/<slug> --sec 32 --start 103 --focus 0.31
 # or
 make short DIR=output/<slug>
 ```
 
-The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is. See [video.md](video.md).
+The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is. Use `--focus left|center|right` (0.25, 0.5, 0.75) or a 0.0-1.0 float to shift the vertical crop when the character is off-center; the default is `center`. It is stored as `video.short.focus` in `meta.json`. See [video.md](video.md).
 
 ### YouTube copy
 

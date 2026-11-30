@@ -791,6 +791,7 @@ pub fn assemble_short(
     out: &Path,
     title: &str,
     subtitle: &str,
+    focus: f64,
 ) -> Result<()> {
     const W: u32 = 1080;
     const H: u32 = 1920;
@@ -838,9 +839,10 @@ pub fn assemble_short(
     };
     let subtitle = escape_drawtext(subtitle);
     let footer = "full track on YouTube - melodias8bit".to_string();
+    let focus = focus.clamp(0.0, 1.0);
     let graph = format!(
-        "[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},\
-         zoompan=z='min(zoom+0.0006,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps=30,\
+        "[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}:x='(in_w-{W})*{focus:.3}':y='(in_h-{H})/2',\
+         zoompan=z='min(zoom+0.0006,1.15)':x='(iw-iw/zoom)*{focus:.3}':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps=30,\
          drawbox=y=0:w=iw:h=520:color=black@0.55:t=fill,\
          drawbox=y=ih-460:w=iw:h=460:color=black@0.55:t=fill[bg];\
          [1:a]asplit=2[aout][awave];\

@@ -933,6 +933,7 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
     let mut sec = 32.0;
     let mut start: Option<f64> = None;
     let mut platform: Option<String> = None;
+    let mut focus = 0.5;
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
@@ -970,6 +971,17 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
                     std::process::exit(2);
                 }
                 platform = Some(value);
+            }
+            "--focus" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("{SHORT_USAGE}");
+                    std::process::exit(2);
+                }
+                focus = parse_focus(&args[i]).unwrap_or_else(|_| {
+                    eprintln!("invalid --focus {}", args[i]);
+                    std::process::exit(2);
+                });
             }
             other if other.starts_with("--") => {
                 eprintln!("unknown flag {other}");
@@ -1023,7 +1035,7 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
         .map_err(|error| io::Error::other(format!("{error:#}")))?;
     let (title, subtitle, vibe, hashtags) = short_copy(&dir);
     let out = dir.join("short.mp4");
-    media::assemble_short(&image, &clip, &out, &title, &subtitle)
+    media::assemble_short(&image, &clip, &out, &title, &subtitle, focus)
         .map_err(|error| io::Error::other(format!("{error:#}")))?;
     let platforms: Vec<String> = match platform.clone() {
         Some(value) => vec![value],
@@ -1052,6 +1064,7 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
             "file": out.display().to_string(),
             "start_sec": start,
             "duration_sec": sec,
+            "focus": focus,
             "caption": caption_path.display().to_string(),
             "platforms": platforms,
         });
@@ -1065,7 +1078,27 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
 }
 
 /// Usage for `melodias short`, kept in one place so every flag error matches.
-const SHORT_USAGE: &str = "usage: melodias short <output-dir> [--sec 32] [--start 103.0] [--platform tiktok|shorts|reels]";
+const SHORT_USAGE: &str = "usage: melodias short <output-dir> [--sec 32] [--start 103.0] [--focus 0.31|left|center|right] [--platform tiktok|shorts|reels]";
+
+/// Parses the horizontal focus for the vertical crop: `left` is 0.25,
+/// `center` is 0.5, `right` is 0.75, or a 0.0-1.0 float.
+fn parse_focus(raw: &str) -> Result<f64, String> {
+    match raw.to_ascii_lowercase().as_str() {
+        "left" => Ok(0.25),
+        "center" => Ok(0.5),
+        "right" => Ok(0.75),
+        _ => raw
+            .parse::<f64>()
+            .map_err(|_| format!("invalid --focus {raw}"))
+            .and_then(|value| {
+                if (0.0..=1.0).contains(&value) {
+                    Ok(value)
+                } else {
+                    Err(format!("invalid --focus {raw}"))
+                }
+            }),
+    }
+}
 
 /// Title, overlay subtitle, vibe and hashtags for the vertical cut and its
 /// caption, read from a finished run.
