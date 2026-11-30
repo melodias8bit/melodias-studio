@@ -36,7 +36,9 @@ melodias 'epic 8-bit orchestral finale'
 melodias 'epic 8-bit orchestral finale' --no-reference
 ```
 
-`--no-reference` makes the intent explicit and overrides a configured `AUDIO_REFERENCE`. Combining it with a URL is a usage error, and a single argument that starts with `http://` or `https://` is rejected instead of being used as a vibe. Without the flag, a URL still runs the download path and a configured `AUDIO_REFERENCE` still wins over a missing URL.
+`--no-reference` makes the intent explicit and overrides a configured `AUDIO_REFERENCE`. Combining it with a URL is a usage error, and a single argument that looks like a URL (`https://`, any scheme, `www.`, `youtu.be/` or `youtube.com/`) is rejected instead of being used as a vibe. The first of two arguments must also look like a URL, so `melodias epic finale` without quotes is rejected with a hint to quote the multi-word vibe.
+
+Without the flag, a URL runs the download path only when `AUDIO_REFERENCE` is empty. When both are set, `AUDIO_REFERENCE` wins, the log warns that the URL was ignored, and `meta.json` records `"source_url": null` because no source was downloaded.
 
 A subcommand word can also be a vibe. Prefix the run with `--headless`, or put `--` before the vibe, so `melodias score` stays the scoring command while `melodias --headless score` generates a track from the vibe `score`. The same `--` lets a vibe start with a dash: `melodias -- '-epic drone'`.
 
@@ -287,7 +289,7 @@ Override the paths with `CHIP_VENV`, `FAMISTUDIO_BIN` and `DOTNET_ROOT`. The pro
 output/<slug>/
 ├── audio.mp3      # 3 min song, 320 kbps, -15 LUFS
 ├── thumbnail.png  # the chosen 1280x720 candidate
-├── meta.json      # candidates, seeds, prompts, selection, YouTube copy and source URL (null when vibe-only)
+├── meta.json      # candidates, seeds, prompts, selection, YouTube copy and source URL (null when no source was downloaded)
 ├── youtube.txt    # description ready to paste into the upload form
 ├── candidates/    # N image candidates and N audio drafts
 ├── video.mp4      # 1920x1080, image + particles + waveform

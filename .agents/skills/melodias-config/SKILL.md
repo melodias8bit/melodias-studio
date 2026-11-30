@@ -111,7 +111,8 @@ non-empty `SSH_HOST`, and `scp` only for that push, so a local vibe-only run nee
 Without a URL and without `AUDIO_REFERENCE`, a run is vibe-only: stages 4 to 6 report `Skipped`,
 the ACE-Step request omits `reference_audio` and `meta.json` stores `audio.reference: "none"`.
 `melodias '<vibe>' --no-reference` forces that path even when `AUDIO_REFERENCE` is set; combining
-the flag with a URL is a usage error.
+the flag with a URL is a usage error. When both `AUDIO_REFERENCE` and a URL are set, the file
+wins, the log reports the ignored URL and `source_url` is null.
 
 Without start commands the pipeline does not manage the servers. Start them yourself and make
 sure the URLs answer before running.

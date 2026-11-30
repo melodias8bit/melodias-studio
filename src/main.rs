@@ -104,10 +104,25 @@ fn forces_headless(args: &[String]) -> bool {
         .is_some_and(|arg| arg == "--headless" || arg == "--")
 }
 
+/// A scheme, a `www.` host or a common YouTube host counts as a URL. The check
+/// is case-insensitive and also catches scheme-less links users paste without
+/// `https://`.
+fn looks_like_url(value: &str) -> bool {
+    let value = value.trim().to_ascii_lowercase();
+    value.contains("://")
+        || value.starts_with("www.")
+        || value == "youtu.be"
+        || value.starts_with("youtu.be/")
+        || value == "youtube.com"
+        || value.starts_with("youtube.com/")
+        || value.starts_with("m.youtube.com/")
+        || value.starts_with("music.youtube.com/")
+}
+
 /// Parses the headless forms: `<url> <vibe>`, `<vibe>` and `<vibe>
 /// --no-reference`. `--headless` forces this parser and `--` ends the options,
 /// so a vibe may start with a dash. A single URL is rejected instead of being
-/// used as a vibe.
+/// used as a vibe, and the first of two positionals must look like a URL.
 fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
     let mut reference = true;
     let mut end_of_options = false;
@@ -138,6 +153,13 @@ fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
         if url.is_empty() {
             return Err("the reference URL cannot be empty".to_string());
         }
+        if !looks_like_url(url) {
+            return Err(
+                "the first of two arguments must be a reference URL; quote a multi-word vibe as \
+                 one argument"
+                    .to_string(),
+            );
+        }
         if !reference {
             return Err("--no-reference cannot be combined with a reference URL".to_string());
         }
@@ -147,7 +169,7 @@ fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
             reference,
         });
     }
-    if vibe.starts_with("http://") || vibe.starts_with("https://") {
+    if looks_like_url(vibe) {
         return Err("a reference URL also needs a vibe".to_string());
     }
     Ok(pipeline::RunSpec {

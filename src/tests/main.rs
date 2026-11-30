@@ -59,6 +59,37 @@ fn a_lone_url_is_not_used_as_a_vibe() {
 }
 
 #[test]
+fn url_detection_is_case_insensitive_and_accepts_scheme_less_hosts() {
+    for value in [
+        "HTTP://youtu.be/x",
+        "https://youtu.be/x",
+        "youtu.be/x",
+        "www.youtube.com/watch?v=x",
+        "music.youtube.com/watch?v=x",
+    ] {
+        let error = parse_headless_args(&args(&[value])).unwrap_err();
+        assert!(error.contains("also needs a vibe"), "{value}");
+    }
+    assert!(looks_like_url("HTTP://youtu.be/x"));
+    assert!(looks_like_url("youtu.be/x"));
+    assert!(!looks_like_url("epic 8-bit finale"));
+}
+
+#[test]
+fn an_unquoted_two_word_vibe_is_rejected_instead_of_downloaded() {
+    let error = parse_headless_args(&args(&["epic", "finale"])).unwrap_err();
+    assert!(error.contains("must be a reference URL"));
+    assert!(error.contains("quote"));
+}
+
+#[test]
+fn a_scheme_less_url_is_the_reference_of_a_two_argument_run() {
+    let spec = parse_headless_args(&args(&["youtu.be/x", "epic finale"])).unwrap();
+    assert_eq!(spec.url.as_deref(), Some("youtu.be/x"));
+    assert_eq!(spec.vibe, "epic finale");
+}
+
+#[test]
 fn unknown_headless_flags_are_rejected() {
     let error = parse_headless_args(&args(&["vibe", "--loud"])).unwrap_err();
     assert!(error.contains("--loud"));

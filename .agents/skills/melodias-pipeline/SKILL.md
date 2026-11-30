@@ -13,12 +13,15 @@ resumed; the output directory keeps whatever finished before the failure.
 
 1. `main` parses args. No args opens the TUI, `<url> <vibe>` or `<vibe> [--no-reference]` runs
    headless, and the remaining subcommands act on finished runs. `--headless` or a leading `--`
-   forces the headless parser, so a subcommand word or a dash-leading string can be a vibe.
+   forces the headless parser, so a subcommand word or a dash-leading string can be a vibe. A
+   single URL is rejected, and the first of two positionals must look like a URL, so an
+   unquoted multi-word vibe fails instead of becoming a `yt-dlp` download.
 2. `pipeline::spawn(cfg, spec, tx)` starts the work on a thread and returns the
    `Sender<Selection>` used to answer the review. `RunSpec` carries the optional URL, the vibe and
    whether a reference is allowed.
 3. `pipeline::run` resolves a `ReferencePlan` (`None`, `Source` or `Local`), sends progress through
-   `Msg` and returns `Outcome`.
+   `Msg` and returns `Outcome`. `AUDIO_REFERENCE` wins over a URL; the run logs the ignored URL and
+   writes `source_url: null` because no source was downloaded.
 4. `step(tx, idx, f)` wraps each stage: it sends `Stage(idx, Running)`, then `Ok` or `Failed`, and
    logs the error. `skip(tx, idx)` sends `Skipped` for a stage that does not apply. A failed stage
    aborts `run`.

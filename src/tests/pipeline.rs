@@ -210,11 +210,25 @@ fn meta_marks_a_vibe_only_run_as_none() {
 }
 
 #[test]
-fn a_missing_source_url_is_json_null() {
-    assert!(source_url_value(None).is_null());
+fn source_url_only_records_a_downloaded_source() {
+    assert!(source_url_value(&ReferencePlan::None).is_null());
+    assert!(source_url_value(&ReferencePlan::Local(PathBuf::from("/tmp/loop.wav"))).is_null());
     assert_eq!(
-        source_url_value(Some("https://youtu.be/x")),
+        source_url_value(&ReferencePlan::Source("https://youtu.be/x".to_string())),
         "https://youtu.be/x"
+    );
+}
+
+#[test]
+fn an_ignored_url_is_reported_when_audio_reference_wins() {
+    let plan = ReferencePlan::Local(PathBuf::from("/tmp/loop.wav"));
+    let warning = local_reference_warning(&plan, Some("https://youtu.be/x")).unwrap();
+    assert!(warning.contains("AUDIO_REFERENCE"));
+    assert!(warning.contains("ignoring the source URL"));
+    assert_eq!(local_reference_warning(&plan, None), None);
+    assert_eq!(
+        local_reference_warning(&ReferencePlan::None, Some("https://youtu.be/x")),
+        None
     );
 }
 

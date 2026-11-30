@@ -72,10 +72,30 @@ fn reference_value(remote: Option<&str>) -> &str {
     remote.unwrap_or("none")
 }
 
-/// `source_url` is JSON null when the run has no source, so score and history
-/// can distinguish a vibe-only run from an older entry with no field.
-fn source_url_value(url: Option<&str>) -> serde_json::Value {
-    serde_json::json!(url)
+/// `source_url` is JSON null when the run did not consume a source. A
+/// `Local` plan may have received a URL, but it is ignored, so the run must not
+/// claim it as provenance.
+fn source_url_value(plan: &ReferencePlan) -> serde_json::Value {
+    match plan {
+        ReferencePlan::Source(url) => serde_json::json!(url),
+        ReferencePlan::Local(_) | ReferencePlan::None => serde_json::Value::Null,
+    }
+}
+
+/// A URL is ignored when `AUDIO_REFERENCE` is configured. Say so instead of
+/// silently dropping the explicit argument.
+fn local_reference_warning(plan: &ReferencePlan, requested: Option<&str>) -> Option<String> {
+    let ReferencePlan::Local(path) = plan else {
+        return None;
+    };
+    let requested = requested?.trim();
+    if requested.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "warning: AUDIO_REFERENCE ({}) is set; ignoring the source URL {requested}",
+        path.display()
+    ))
 }
 
 /// Referenced and vibe-only runs share `output/<slug>`. Warn before a rerun
@@ -198,16 +218,19 @@ fn run(
     let image_seed = cfg.image_seed.unwrap_or_else(random_seed);
     let started_at = history::now_iso8601();
     let clock = Instant::now();
+    let plan = reference_plan(cfg, spec);
 
     log(tx, format!("working in {}", root.display()));
     if let Some(warning) = existing_run_warning(&root) {
+        log(tx, warning);
+    }
+    if let Some(warning) = local_reference_warning(&plan, spec.url.as_deref()) {
         log(tx, warning);
     }
     log(
         tx,
         format!("audio seed {seed} · image seed {image_seed} · {count} candidates"),
     );
-    let plan = reference_plan(cfg, spec);
     let tools = match &plan {
         ReferencePlan::None => media::Preflight {
             download: false,
@@ -608,7 +631,7 @@ fn run(
 
         let meta = serde_json::json!({
             "slug": slug,
-            "source_url": source_url_value(spec.url.as_deref()),
+            "source_url": source_url_value(&plan),
             "vibe": vibe,
             "image_prompt": &image_prompt.positive,
             "seed": selected_audio.seed,
