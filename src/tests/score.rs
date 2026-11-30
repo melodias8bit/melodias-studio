@@ -398,3 +398,19 @@ fn editorial_axes_weight_to_one_hundred() {
     assert!(editorial_from_axes(&serde_json::json!({"style": 80.0})).is_some());
     assert!(editorial_from_axes(&serde_json::json!({"other": 1.0})).is_none());
 }
+
+#[test]
+fn the_score_reads_the_stored_reference() {
+    let meta = serde_json::json!({"audio": {"reference": "none"}});
+    assert_eq!(reference_from_meta(&meta), Some("none".to_string()));
+    let referenced = serde_json::json!({"audio": {"reference": "/models/ref/epic.wav"}});
+    assert_eq!(
+        reference_from_meta(&referenced),
+        Some("/models/ref/epic.wav".to_string())
+    );
+    assert_eq!(reference_from_meta(&serde_json::json!({})), None);
+    assert_eq!(
+        reference_from_meta(&serde_json::json!({"audio": {"reference": null}})),
+        None
+    );
+}

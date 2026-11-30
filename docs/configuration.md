@@ -18,7 +18,7 @@ cp config.example.toml ~/.config/melodias-studio/config.toml
 | `SD_URL` | `http://192.168.88.38:1234` | `sd-server` |
 | `LLM_URL` | `http://192.168.88.38:8080` | `llama-server` |
 | `LLM_MODEL` | `local` | model name the server expects |
-| `SSH_HOST` | `root@192.168.88.38` | target for the reference and lifecycle commands; empty runs locally |
+| `SSH_HOST` | `root@192.168.88.38` | target for the reference upload and lifecycle commands; empty runs locally |
 | `REMOTE_REF_DIR` | `/models/ref` | remote folder for references |
 | `OUT_DIR` | `output` | local output |
 | `MELODIAS_DB` | `history.db` next to `config.toml` | SQLite file behind `melodias history` |
@@ -91,7 +91,7 @@ A run costs about $0.03 of the allowance for 20 to 30 s of judge time, next to r
 
 The channel medium is a hard rule: the audio prompt always gets `AUDIO_STYLE`, even when the vibe does not mention it, and the image system message always pins `IMAGE_STYLE`. The vibe adds mood and references, not the medium. The LLM writes the arrangement content from the vibe in the same loaded session as the thumbnail prompt, under the fixed section skeleton; when that call fails, the local keyword template stands in (calm words like `chill`, `lullaby` or `peaceful` switch to a slow arrangement, anything else keeps the driving default). `compose_audio_prompt` wraps the vibe with the full arrangement arc (motif first, development, dynamic break, climactic return, decisive ending) and the production bar, so a short vibe still gets a detailed prompt, and the detailed `AUDIO_NEGATIVE_PROMPT` goes on every audio request, reference or not.
 
-`AUDIO_REFERENCE` replaces the window taken from the source video as the ACE-Step reference. Point it at a WAV you already have, for example a ChipForge render, a Wario Synth export or a MIDI-driven chip bounce. The file is normalized to 48 kHz stereo PCM and cut to `REFERENCE_SEC`, then pushed to the GPU host like the normal reference. The rest of the pipeline is unchanged, so the score and the retry rounds still apply.
+`AUDIO_REFERENCE` replaces the window taken from the source video as the ACE-Step reference. Point it at a WAV you already have, for example a ChipForge render, a Wario Synth export or a MIDI-driven chip bounce. The file is normalized to 48 kHz stereo PCM and cut to `REFERENCE_SEC`, then pushed to the GPU host like the normal reference. The rest of the pipeline is unchanged, so the score and the retry rounds still apply. When both `AUDIO_REFERENCE` and a URL are set, the file wins: the URL is logged as ignored and `meta.json` stores `"source_url": null`, because no source was downloaded. Without a URL and without this key, a run is vibe-only: stages 4 to 6 are skipped, the ACE-Step request omits `reference_audio`, and `meta.json` stores `"audio": {"reference": "none"}`. `melodias '<vibe>' --no-reference` forces that path even when `AUDIO_REFERENCE` is set.
 
 An empty environment variable is ignored, so to run locally use `ssh_host = ""` in `config.toml` instead of `SSH_HOST=`.
 

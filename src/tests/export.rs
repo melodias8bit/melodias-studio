@@ -103,6 +103,7 @@ fn matches_the_dashboard_summary_for_the_same_database() {
     let mut score = RunScore {
         rubric: crate::score::RUBRIC,
         dir: "/tmp/run".to_string(),
+        reference: Some("/models/ref/run.wav".to_string()),
         technical: 72.35,
         editorial: Some(67.0),
         total: 70.21,

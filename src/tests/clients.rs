@@ -96,3 +96,44 @@ fn the_common_arrangment_typo_still_counts_as_full() {
     let text = "TEMPO AND RHYTHM\nSlow.\nLEAD\nFlute.\nRHYTHM SECTION\nSoft bass.\nLAYERS\nPads.\nHARMONY\nGentle.\nARRANGMENT\nSparse.\nPRODUCTION\nMellow.\nSTRUCTURE\n[End]";
     assert!(valid_audio_arrangement(text));
 }
+
+fn take(reference: Option<&str>) -> AudioRequest<'_> {
+    AudioRequest {
+        prompt: "epic 8-bit finale",
+        reference,
+        seed: 42,
+        duration_sec: 60,
+        steps: 16,
+        sampler: "euler",
+    }
+}
+
+#[test]
+fn the_audio_body_omits_reference_audio_for_a_vibe_only_take() {
+    let cfg = Config::from_env();
+    let body = audio_body(&cfg, &take(None));
+    let options = &body["request"]["options"];
+    assert!(options.get("reference_audio").is_none());
+    assert_eq!(body["request"]["route"], "text2music");
+    assert_eq!(body["request"]["text"], "epic 8-bit finale");
+    assert_eq!(body["request"]["seed"], 42);
+    assert_eq!(body["request"]["num_inference_steps"], 16);
+    assert_eq!(options["duration_sec"], 60);
+    assert_eq!(options["sampler_mode"], "euler");
+    assert_eq!(
+        options["negative_prompt"].as_str(),
+        Some(cfg.audio_negative_prompt.as_str())
+    );
+}
+
+#[test]
+fn the_audio_body_adds_reference_audio_only_when_it_exists() {
+    let cfg = Config::from_env();
+    let body = audio_body(&cfg, &take(Some("/models/ref/epic.wav")));
+    assert_eq!(
+        body["request"]["options"]["reference_audio"],
+        "/models/ref/epic.wav"
+    );
+    let empty = audio_body(&cfg, &take(Some("  ")));
+    assert!(empty["request"]["options"].get("reference_audio").is_none());
+}

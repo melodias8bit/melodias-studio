@@ -5,23 +5,30 @@ description: End-to-end map of the melodias-studio generation run, covering the 
 
 # Melodias pipeline
 
-The pipeline turns a source URL plus a vibe into a complete run directory. It is a single linear
-function with one human decision in the middle. Any error aborts the run, and a run is never
+The pipeline turns a vibe plus an optional source URL into a complete run directory. It is a single
+linear function with one human decision in the middle. Any error aborts the run, and a run is never
 resumed; the output directory keeps whatever finished before the failure.
 
 ## Control flow
 
-1. `main` parses args. No args opens the TUI, `<url> <vibe>` runs headless, and the remaining
-   subcommands act on finished runs.
-2. `pipeline::spawn(cfg, url, vibe, tx)` starts the work on a thread and returns the
-   `Sender<Selection>` used to answer the review.
-3. `pipeline::run` sends progress through `Msg` and returns `Outcome`.
+1. `main` parses args. No args opens the TUI, `<url> <vibe>` or `<vibe> [--no-reference]` runs
+   headless, and the remaining subcommands act on finished runs. `--headless` or a leading `--`
+   forces the headless parser, so a subcommand word or a dash-leading string can be a vibe. A
+   single URL is rejected, and the first of two positionals must look like a URL, so an
+   unquoted multi-word vibe fails instead of becoming a `yt-dlp` download.
+2. `pipeline::spawn(cfg, spec, tx)` starts the work on a thread and returns the
+   `Sender<Selection>` used to answer the review. `RunSpec` carries the optional URL, the vibe and
+   whether a reference is allowed.
+3. `pipeline::run` resolves a `ReferencePlan` (`None`, `Source` or `Local`), sends progress through
+   `Msg` and returns `Outcome`. `AUDIO_REFERENCE` wins over a URL; the run logs the ignored URL and
+   writes `source_url: null` because no source was downloaded.
 4. `step(tx, idx, f)` wraps each stage: it sends `Stage(idx, Running)`, then `Ok` or `Failed`, and
-   logs the error. A failed stage aborts `run`.
+   logs the error. `skip(tx, idx)` sends `Skipped` for a stage that does not apply. A failed stage
+   aborts `run`.
 
 `Msg` variants:
 
-- `Stage(usize, State)` with `State::{Pending, Running, Ok, Failed}`
+- `Stage(usize, State)` with `State::{Pending, Running, Ok, Skipped, Failed}`
 - `Log(String)`
 - `Choose(ReviewRequest)` carrying the pool, the judge suggestion and the best-scored default
 - `Done(Result<Outcome, String>)`
@@ -30,9 +37,12 @@ The TUI and the headless reporter consume the same channel. Headless accepts the
 suggestion, or `default` when the judge did not answer. The TUI starts on the same selection and
 allows `1-9`, `Tab` and `Enter` overrides.
 
-Before stage 1, `run` calls `media::preflight()` (yt-dlp, ffmpeg, ffprobe and scp on PATH) and
-`video::preflight()` (Remotion project, pnpm and the overlays selected by `ASSEMBLY_PRESET`, or by `VIDEO_PARTICLES` in `manual` mode, when the renderer is Remotion). Both
-fail early on purpose so a missing tool does not waste GPU time.
+Before stage 1, `run` calls `media::preflight(cfg, needs)` and `video::preflight()` (Remotion
+project, pnpm and the overlays selected by `ASSEMBLY_PRESET`, or by `VIDEO_PARTICLES` in `manual`
+mode, when the renderer is Remotion). `ffmpeg` and `ffprobe` are always required; `yt-dlp` only
+for `ReferencePlan::Source`, `ssh` for a reference push or a non-empty lifecycle command, and
+`scp` only for the remote push. Both fail early on purpose so a missing tool does not waste GPU
+time.
 
 ## The 11 stages
 
@@ -44,9 +54,9 @@ list from `STAGES.len()`, so do not hardcode the count outside the test assertio
 | 1 | Image prompt | Starts `llm_start_cmd`, waits for llama-server, asks for the thumbnail prompt, asks for the YouTube title, intro and hashtags in the same loaded session, keeps `image_negative_prompt` as the negative side |
 | 2 | Prepare image | Stops the LLM, starts `sd_start_cmd`, waits for sd-server |
 | 3 | Image pool | Generates `CANDIDATES` images, scores each one, runs the image retry rounds, keeps the grown pool |
-| 4 | Download | `yt-dlp` downloads the source audio into `work/` |
-| 5 | Reference | Picks a window of the source, or normalizes `AUDIO_REFERENCE` when set |
-| 6 | Upload | Pushes the reference to the GPU host with `scp` and returns the remote path |
+| 4 | Download | `yt-dlp` downloads the source audio into `work/` (`Skipped` without a URL) |
+| 5 | Reference | Picks a window of the source, or normalizes `AUDIO_REFERENCE` when set (`Skipped` for vibe-only) |
+| 6 | Upload | Pushes the reference to the GPU host with `scp` and returns the remote path (`Skipped` for vibe-only) |
 | 7 | Audio drafts | Stops sd-server and the LLM, starts `audio_start_cmd`, waits for ACE-Step, generates short drafts, scores them, runs the audio retry round |
 | 8 | Review | Runs the optional judge, sends `Msg::Choose`, then blocks on `decisions.recv()` |
 | 9 | Final take | Generates the full-length track with the selected draft seed, then stops the audio server even if generation failed |
@@ -112,7 +122,8 @@ output/<slug>/
 - `image.size`, `image.steps`, `image.negative_prompt`, `image.candidates[]`, `image.selected`,
   `image.file`
 - `audio.model`, `audio.prompt`, `audio.negative_prompt`, `audio.draft`, `audio.final`,
-  `audio.master`, `audio.reference`, `audio.file`
+  `audio.master`, `audio.reference`, `audio.file`. `audio.reference` is the remote path, or
+  `"none"` for a vibe-only run; `source_url` is JSON null in that case.
 - `video.file`, `video.size`, `video.renderer`, `video.particles`, `video.preset`
   (`id`, `particles`, `zoom`, `waveform`, `reason`)
 - `youtube.title`, `youtube.description`, `youtube.hashtags`, `youtube.file`
@@ -138,5 +149,8 @@ existing copy when the call fails.
   `src/tests/main.rs`.
 - TUI layout and snapshot test: `cargo test draws_without_leaving_the_terminal`.
 - Score a finished run without a GPU: `make score DIR=output/<slug>` or
-  `cargo run --release -- score output/<slug>`.
+  `cargo run --release -- score output/<slug>`. It reads `audio.reference` and prints
+  `reference: none`, the stored path, or `reference: (not recorded)` for an older run without the
+  field; `--json` carries the same value with `null` for the missing case. The rubric (`score-v3`)
+  is identical for both modes.
 - Read the stop reason after a short run: `jq '.retry.stop' output/<slug>/meta.json`.

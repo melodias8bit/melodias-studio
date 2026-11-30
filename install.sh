@@ -3,8 +3,9 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/melodias8bit/melodias-studio/main/install.sh | bash
 #
-# Verifies every prerequisite, clones (or updates) the repository, builds the
-# release binary and installs it into ~/.local/bin. Flags:
+# Verifies the required prerequisites and reports the optional tools, clones
+# (or updates) the repository, builds the release binary and installs it into
+# ~/.local/bin. Flags:
 #
 #   --check-only   verify the prerequisites and exit without building
 #   --dir=<path>   clone or update the repository at <path>
@@ -35,7 +36,7 @@ note() { printf 'install: %s\n' "$1"; }
 note "checking prerequisites"
 
 missing=""
-for tool in git curl ffmpeg ffprobe yt-dlp scp ssh; do
+for tool in git curl ffmpeg ffprobe; do
   if have "$tool"; then
     note "ok $tool: $(command -v "$tool")"
   else
@@ -62,7 +63,20 @@ fi
 for tool in ffmpeg ffprobe; do
   note "ok $tool: $($tool -version 2>/dev/null | head -n 1)"
 done
-note "ok yt-dlp: $(yt-dlp --version 2>/dev/null | head -n 1)"
+
+# Optional pieces: only reference-conditioned runs need yt-dlp, and only a
+# remote reference upload or remote services need scp/ssh.
+for tool in yt-dlp scp ssh; do
+  if have "$tool"; then
+    note "ok $tool: $(command -v "$tool")"
+  else
+    case "$tool" in
+      yt-dlp) note "optional: yt-dlp is missing, only runs with a reference URL need it" ;;
+      scp) note "optional: scp is missing, only a remote reference upload needs it" ;;
+      ssh) note "optional: ssh is missing, only remote lifecycle commands or a remote reference need it" ;;
+    esac
+  fi
+done
 
 # Optional pieces: only the video renderer and the cloud judge need these.
 have node || note "optional: node is missing, only the Remotion renderer needs it"
@@ -98,4 +112,4 @@ case ":$PATH:" in
 esac
 
 note "done. Next: copy config.example.toml to \$XDG_CONFIG_HOME/melodias-studio/config.toml,"
-note "point it at your GPU services, then run: melodias '<url>' '<vibe>'"
+note "point it at your GPU services, then run: melodias '<vibe>' or melodias '<url>' '<vibe>'"

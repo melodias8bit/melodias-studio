@@ -157,3 +157,91 @@ fn the_video_meta_records_the_preset_and_its_reason() {
     assert_eq!(video["preset"]["waveform"], "bars");
     assert!(video["preset"]["reason"].as_str().unwrap().contains("epic"));
 }
+
+fn spec(url: Option<&str>, reference: bool) -> RunSpec {
+    RunSpec {
+        url: url.map(str::to_string),
+        vibe: "epic 8-bit finale".to_string(),
+        reference,
+    }
+}
+
+#[test]
+fn no_reference_skips_even_a_configured_reference_file() {
+    let mut cfg = Config::from_env();
+    cfg.audio_reference = PathBuf::from("/tmp/loop.wav");
+    let plan = reference_plan(&cfg, &spec(Some("https://youtu.be/x"), false));
+    assert_eq!(plan, ReferencePlan::None);
+}
+
+#[test]
+fn a_local_audio_reference_skips_the_download() {
+    let mut cfg = Config::from_env();
+    cfg.audio_reference = PathBuf::from("/tmp/loop.wav");
+    let plan = reference_plan(&cfg, &spec(Some("https://youtu.be/x"), true));
+    assert_eq!(plan, ReferencePlan::Local(PathBuf::from("/tmp/loop.wav")));
+}
+
+#[test]
+fn a_source_url_plans_the_download_path() {
+    let mut cfg = Config::from_env();
+    cfg.audio_reference = PathBuf::new();
+    let plan = reference_plan(&cfg, &spec(Some("https://youtu.be/x"), true));
+    assert_eq!(
+        plan,
+        ReferencePlan::Source("https://youtu.be/x".to_string())
+    );
+}
+
+#[test]
+fn a_vibe_without_a_url_or_reference_file_is_vibe_only() {
+    let mut cfg = Config::from_env();
+    cfg.audio_reference = PathBuf::new();
+    assert_eq!(reference_plan(&cfg, &spec(None, true)), ReferencePlan::None);
+}
+
+#[test]
+fn meta_marks_a_vibe_only_run_as_none() {
+    assert_eq!(reference_value(None), "none");
+    assert_eq!(
+        reference_value(Some("/models/ref/epic.wav")),
+        "/models/ref/epic.wav"
+    );
+}
+
+#[test]
+fn source_url_only_records_a_downloaded_source() {
+    assert!(source_url_value(&ReferencePlan::None).is_null());
+    assert!(source_url_value(&ReferencePlan::Local(PathBuf::from("/tmp/loop.wav"))).is_null());
+    assert_eq!(
+        source_url_value(&ReferencePlan::Source("https://youtu.be/x".to_string())),
+        "https://youtu.be/x"
+    );
+}
+
+#[test]
+fn an_ignored_url_is_reported_when_audio_reference_wins() {
+    let plan = ReferencePlan::Local(PathBuf::from("/tmp/loop.wav"));
+    let warning = local_reference_warning(&plan, Some("https://youtu.be/x")).unwrap();
+    assert!(warning.contains("AUDIO_REFERENCE"));
+    assert!(warning.contains("ignoring the source URL"));
+    assert_eq!(local_reference_warning(&plan, None), None);
+    assert_eq!(
+        local_reference_warning(&ReferencePlan::None, Some("https://youtu.be/x")),
+        None
+    );
+}
+
+#[test]
+fn an_existing_run_is_announced_before_it_is_replaced() {
+    let root =
+        std::env::temp_dir().join(format!("melodias-studio-existing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    assert_eq!(existing_run_warning(&root), None);
+    std::fs::write(root.join("meta.json"), b"{}").unwrap();
+    let warning = existing_run_warning(&root).unwrap();
+    assert!(warning.contains("already has a run"));
+    assert!(warning.contains("replaces its files"));
+    let _ = std::fs::remove_dir_all(root);
+}

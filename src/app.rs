@@ -49,6 +49,7 @@ struct App {
     decisions: Option<Sender<Selection>>,
     review: Option<Review>,
     splash_until: Instant,
+    no_reference: bool,
 }
 
 impl App {
@@ -68,13 +69,21 @@ impl App {
             decisions: None,
             review: None,
             splash_until: Instant::now() + Duration::from_millis(1500),
+            no_reference: false,
         }
     }
 
     fn start(&mut self) {
-        if self.running || self.url.trim().is_empty() || self.vibe.trim().is_empty() {
+        if self.running {
             return;
         }
+        let spec = match run_spec(&self.url, &self.vibe, self.no_reference) {
+            Ok(spec) => spec,
+            Err(error) => {
+                self.summary = Some(format!("failed: {error}"));
+                return;
+            }
+        };
         let (tx, rx) = channel();
         self.rx = Some(rx);
         self.states = vec![State::Pending; STAGES.len()];
@@ -83,12 +92,7 @@ impl App {
         self.review = None;
         self.running = true;
         self.open_log();
-        let decisions = pipeline::spawn(
-            self.cfg.clone(),
-            self.url.trim().to_string(),
-            self.vibe.trim().to_string(),
-            tx,
-        );
+        let decisions = pipeline::spawn(self.cfg.clone(), spec, tx);
         self.decisions = Some(decisions);
     }
 
@@ -255,6 +259,29 @@ impl App {
     }
 }
 
+/// The TUI equivalent of the headless parser: an empty URL is allowed, and
+/// `no_reference` mirrors `--no-reference` so `AUDIO_REFERENCE` cannot silently
+/// turn an empty URL back into a referenced run.
+fn run_spec(url: &str, vibe: &str, no_reference: bool) -> Result<pipeline::RunSpec, String> {
+    let vibe = vibe.trim();
+    if vibe.is_empty() {
+        return Err("the vibe cannot be empty".to_string());
+    }
+    let url = url.trim();
+    if no_reference && !url.is_empty() {
+        return Err("remove the reference URL or turn off vibe-only".to_string());
+    }
+    Ok(pipeline::RunSpec {
+        url: if no_reference || url.is_empty() {
+            None
+        } else {
+            Some(url.to_string())
+        },
+        vibe: vibe.to_string(),
+        reference: !no_reference,
+    })
+}
+
 pub fn run(terminal: &mut DefaultTerminal, cfg: Config) -> std::io::Result<()> {
     let mut app = App::new(cfg);
     loop {
@@ -281,6 +308,12 @@ pub fn run(terminal: &mut DefaultTerminal, cfg: Config) -> std::io::Result<()> {
                     if key.modifiers.contains(KeyModifiers::CONTROL) && !app.running =>
                 {
                     return Ok(());
+                }
+                KeyCode::Char('r')
+                    if key.modifiers.contains(KeyModifiers::CONTROL) && !app.running =>
+                {
+                    app.no_reference = !app.no_reference;
+                    app.summary = None;
                 }
                 KeyCode::Tab => {
                     app.field = match app.field {
@@ -340,7 +373,12 @@ fn draw(frame: &mut Frame, app: &App) {
             .areas(inputs_area);
 
     draw_header(frame, app, header_area);
-    draw_input(frame, app, url_area, Field::Url, "Reference URL");
+    let url_title = if app.no_reference {
+        "Reference URL (vibe-only)"
+    } else {
+        "Reference URL (optional)"
+    };
+    draw_input(frame, app, url_area, Field::Url, url_title);
     draw_input(frame, app, vibe_area, Field::Vibe, "Vibe or concept");
     draw_gauge(frame, app, gauge_area);
     draw_body(frame, app, body_area);
@@ -401,7 +439,7 @@ fn draw_gauge(frame: &mut Frame, app: &App, area: Rect) {
     let ok = app
         .states
         .iter()
-        .filter(|state| **state == State::Ok)
+        .filter(|state| matches!(state, State::Ok | State::Skipped))
         .count();
     let failed = app.states.contains(&State::Failed);
     let current = app
@@ -554,7 +592,7 @@ fn draw_stages(frame: &mut Frame, app: &App, area: Rect) {
     let ok = app
         .states
         .iter()
-        .filter(|state| **state == State::Ok)
+        .filter(|state| matches!(state, State::Ok | State::Skipped))
         .count();
     let items: Vec<ListItem> = STAGES
         .iter()
@@ -565,6 +603,7 @@ fn draw_stages(frame: &mut Frame, app: &App, area: Rect) {
                 State::Pending => ("○", Color::DarkGray, false),
                 State::Running => (spinner, Color::Yellow, true),
                 State::Ok => ("✔", Color::Green, false),
+                State::Skipped => ("-", Color::DarkGray, false),
                 State::Failed => ("✖", Color::Red, true),
             };
             let mut style = Style::default().fg(color);
@@ -666,6 +705,8 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
             Span::styled(" field  ", hint_style()),
             Span::styled(" Enter", key_style()),
             Span::styled(" next / run  ", hint_style()),
+            Span::styled(" Ctrl+R", key_style()),
+            Span::styled(" vibe-only  ", hint_style()),
             Span::styled(" Esc", key_style()),
             Span::styled(" quit", hint_style()),
         ])

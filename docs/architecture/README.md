@@ -1,13 +1,15 @@
 # Architecture
 
 ```
-vibe + reference URL
-        │
+vibe ──────────────┐
+reference URL ─────┤ optional
+        │          │
         ├─ llama-server ───► thumbnail prompt (needs the GPU)
         ├─ sd-server ──────► N thumbnail candidates at 1280x720
-        ├─ yt-dlp ─────────► reference WAV
+        ├─ yt-dlp ─────────► reference WAV          (with a URL)
         ├─ ffmpeg ─────────► 60 s excerpt with the most energy
         ├─ audiocpp_server ► N draft takes with reference_audio
+        │                    or without it when the run is vibe-only
         ├─ review ─────────► manual pick of one image and one draft
         ├─ audiocpp_server ► final take from the chosen draft seed
         ├─ ffmpeg ─────────► fade-in/out + loudnorm -15 LUFS
@@ -15,7 +17,7 @@ vibe + reference URL
                               ffmpeg is the explicit fast path
 ```
 
-The reference only conditions timbre. The pipeline does not convert the source: the thumbnail and the track are new material generated from the vibe.
+The reference only conditions timbre. The pipeline does not convert the source: the thumbnail and the track are new material generated from the vibe. A run without a reference URL or `AUDIO_REFERENCE` is the same request with `reference_audio` omitted, and stages 4 to 6 are reported as skipped.
 
 The order is deliberate: the image runs first because it is the most fragile stage, and the download plus audio form one block that only needs the audio server.
 
@@ -29,7 +31,7 @@ node ~/.agents/skills/archify/bin/archify.mjs finalize architecture docs/archite
 
 ## Design notes
 
-- **The reference is an excerpt, not the whole song.** ACE-Step samples three 10 s windows from the file, so the app picks the minute with the highest average energy and skips intros and breakdowns. It conditions timbre and style, not the melody: the result is not a cover of the source.
+- **The reference is optional.** A normal run downloads the source and cuts an excerpt: ACE-Step samples three 10 s windows from the file, so the app picks the minute with the highest average energy and skips intros and breakdowns. It conditions timbre and style, not the melody: the result is not a cover of the source. `AUDIO_REFERENCE` replaces the source window with a local WAV. Without either, `melodias '<vibe>' --no-reference` skips stages 4 to 6 and sends the same prompt request without `reference_audio`; `meta.json` records `audio.reference: none`.
 - **Pools and a manual review.** Each run generates `CANDIDATES` images (3 by default) at 20 steps and the same number of 60 s audio drafts. The run pauses on the review screen; the chosen image becomes `thumbnail.png` and the chosen draft seed drives the full length final take.
 - **The medium is a rule.** Images are pinned to `IMAGE_STYLE` (default 8-bit pixel art) and audio to `AUDIO_STYLE` (default 8-bit chiptune). The vibe adds mood and references, not the medium.
 - **Every track is instrumental.** The vibe is sent as `<vibe>, instrumental` and `options.negative_prompt` lists vocals, singing, choir, lyrics and humming. ACE-Step uses that text as the unconditional CFG prompt, so it steers away from voices instead of hoping the caption is ignored.

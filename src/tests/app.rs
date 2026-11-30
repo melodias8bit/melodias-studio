@@ -30,6 +30,38 @@ fn sample_app() -> App {
 }
 
 #[test]
+fn an_empty_url_runs_without_a_reference() {
+    let spec = run_spec("", "epic 8-bit finale", false).unwrap();
+    assert_eq!(spec.url, None);
+    assert!(spec.reference);
+}
+
+#[test]
+fn the_tui_can_force_vibe_only() {
+    let spec = run_spec("", "epic 8-bit finale", true).unwrap();
+    assert_eq!(spec.url, None);
+    assert!(!spec.reference);
+}
+
+#[test]
+fn the_tui_rejects_a_url_with_vibe_only_enabled() {
+    let error = run_spec("https://youtu.be/x", "epic 8-bit finale", true).unwrap_err();
+    assert!(error.contains("vibe-only"));
+}
+
+#[test]
+fn the_tui_keeps_a_url_as_a_reference() {
+    let spec = run_spec(" https://youtu.be/x ", "epic 8-bit finale", false).unwrap();
+    assert_eq!(spec.url.as_deref(), Some("https://youtu.be/x"));
+    assert!(spec.reference);
+}
+
+#[test]
+fn the_tui_needs_a_vibe() {
+    assert!(run_spec("", "   ", false).is_err());
+}
+
+#[test]
 fn draws_without_leaving_the_terminal() {
     let mut app = sample_app();
 

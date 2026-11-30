@@ -8,10 +8,11 @@
 melodias
 ```
 
-The reference URL is optional in the product vision but required by the current build. It is used only to condition timbre.
+The reference URL is optional. Leave it empty to run from the vibe alone; a configured `AUDIO_REFERENCE` is still used when it is set, so press `Ctrl+R` to force vibe-only. The URL only conditions timbre.
 
 - `Tab` switches between the URL and the vibe.
 - `Enter` moves to the next field, then starts the run.
+- `Ctrl+R` toggles vibe-only, which passes `reference: false` and skips the reference stages even when `AUDIO_REFERENCE` is set. A non-empty URL and vibe-only cannot be combined.
 - `Esc` or `Ctrl+C` quits, only once the run finished.
 
 When the pools are ready the run pauses on a review screen. Pick one image and one audio draft with `1-9`, switch sections with `Tab`, and continue with `Enter`. The candidates live under `output/<slug>/candidates/`; open them to compare.
@@ -27,6 +28,19 @@ Passing the reference URL and the vibe as arguments runs the same pipeline witho
 ```bash
 MELODIAS_LOG=output/run.log melodias 'https://www.youtube.com/watch?v=...' 'epic 8-bit orchestral finale'
 ```
+
+A vibe on its own is a vibe-only run. Stages 4 to 6 (Download, Reference, Upload) report `skipped`, ACE-Step receives the same prompt and arrangement without `reference_audio`, and `meta.json` stores `"source_url": null` and `"audio": {"reference": "none"}`:
+
+```bash
+melodias 'epic 8-bit orchestral finale'
+melodias 'epic 8-bit orchestral finale' --no-reference
+```
+
+`--no-reference` makes the intent explicit and overrides a configured `AUDIO_REFERENCE`. Combining it with a URL is a usage error, and a single argument that looks like a URL (`https://`, any scheme, `www.`, `youtu.be/` or `youtube.com/`) is rejected instead of being used as a vibe. The first of two arguments must also look like a URL, so `melodias epic finale` without quotes is rejected with a hint to quote the multi-word vibe.
+
+Without the flag, a URL runs the download path only when `AUDIO_REFERENCE` is empty. When both are set, `AUDIO_REFERENCE` wins, the log warns that the URL was ignored, and `meta.json` records `"source_url": null` because no source was downloaded.
+
+A subcommand word can also be a vibe. Prefix the run with `--headless`, or put `--` before the vibe, so `melodias score` stays the scoring command while `melodias --headless score` generates a track from the vibe `score`. The same `--` lets a vibe start with a dash: `melodias -- '-epic drone'`.
 
 The headless mode auto-selects the judge suggestion, or the best-scored pair when the judge is off, so use the TUI when you want to choose. The log receives the same lines as plain text, so it can be read later without escape codes. Quote the URL: a YouTube link copied from a playlist carries `&list=` and `&index=`, which the shell would otherwise split. The exit code is non-zero when a stage fails.
 
@@ -121,7 +135,7 @@ melodias score output/<slug> --json
 make score DIR=output/<slug>
 ```
 
-The image side is palette, contrast at 168 px, text, glow and saturation. The audio side is loudness, true peak, spectral centroid, energy above 5 kHz, build, silence and length. The run score is 60 % technical and 40 % editorial (the judge verdict, when it exists). A run is accepted at 80 total, 85 technical and 70 editorial; without a verdict, the total equals the technical score.
+The image side is palette, contrast at 168 px, text, glow and saturation. The audio side is loudness, true peak, spectral centroid, energy above 5 kHz, build, silence and length. The run score is 60 % technical and 40 % editorial (the judge verdict, when it exists). A run is accepted at 80 total, 85 technical and 70 editorial; without a verdict, the total equals the technical score. The report prints `reference: none` for a vibe-only run, the stored remote path for a referenced run, or `reference: (not recorded)` for a pre-feature run without the field. `--json` carries the same value, with `null` for a missing field.
 
 The text check uses `tesseract`. Without it, `IMG_TEXT` is skipped and the image side is renormalized over the remaining metrics.
 
@@ -256,7 +270,7 @@ Override the paths with `CHIP_VENV`, `FAMISTUDIO_BIN` and `DOTNET_ROOT`. The pro
 | --- | --- |
 | `make run` | Opens the TUI |
 | `make install` / `make uninstall` | Installs or removes `~/.local/bin/melodias` |
-| `make generate URL='...' VIBE='...'` | Runs headless and writes `output/run-<timestamp>.log` |
+| `make generate VIBE='...' [URL='...']` | Runs headless and writes `output/run-<timestamp>.log` |
 | `make image DIR=output/<slug>` | Regenerates the thumbnail of a finished run |
 | `make youtube DIR=output/<slug>` | Writes the YouTube copy of a finished run, no GPU |
 | `make render DIR=output/<slug>` | Produces the Remotion video |
@@ -267,7 +281,7 @@ Override the paths with `CHIP_VENV`, `FAMISTUDIO_BIN` and `DOTNET_ROOT`. The pro
 | `make status` | Service state on the host over SSH |
 | `make deploy` | Copies `deploy/` to the host and fixes permissions |
 
-`make generate` builds the release binary first, so the run does not pay debug overhead.
+`make generate` builds the release binary first, so the run does not pay debug overhead. With no `URL` it runs vibe-only; `NO_REFERENCE=1` passes `--no-reference` explicitly, and a configured `AUDIO_REFERENCE` would otherwise be used. `NO_REFERENCE=1` with a non-empty `URL` is rejected, matching the CLI.
 
 ## Output
 
@@ -275,15 +289,17 @@ Override the paths with `CHIP_VENV`, `FAMISTUDIO_BIN` and `DOTNET_ROOT`. The pro
 output/<slug>/
 ├── audio.mp3      # 3 min song, 320 kbps, -15 LUFS
 ├── thumbnail.png  # the chosen 1280x720 candidate
-├── meta.json      # candidates, seeds, prompts, selection, YouTube copy and source URL
+├── meta.json      # candidates, seeds, prompts, selection, YouTube copy and source URL (null when no source was downloaded)
 ├── youtube.txt    # description ready to paste into the upload form
 ├── candidates/    # N image candidates and N audio drafts
 ├── video.mp4      # 1920x1080, image + particles + waveform
 ├── video-ffmpeg.mp4  # only when Remotion rendered over the fast version
 ├── short.mp4      # 1080x1920 vertical cut for TikTok and Shorts
 ├── short.txt      # paste-ready English captions per platform
-└── work/          # source, reference and final take
+└── work/          # source, reference and final take (source and reference only with a URL or AUDIO_REFERENCE)
 ```
+
+The folder is derived from the vibe, so a referenced run and a vibe-only run with the same vibe share `output/<slug>/`. When `meta.json` is already there, the log warns that the new run replaces its files.
 
 ## Screenshots
 

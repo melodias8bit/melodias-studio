@@ -28,7 +28,7 @@ use crossterm::style::Stylize;
 
 use pipeline::{Msg, State};
 
-const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe>     (headless)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
+const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe>     (headless, with a timbre reference)\n       melodias <vibe> [--no-reference] (headless, vibe-only)\n       melodias --headless <vibe> [--no-reference] (headless, even for a command word)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
        melodias backfill [dir]   (score finished runs into the history database)\n       melodias dashboard        (local read-only charts over the database)
        melodias export <runs-csv> <out-dir> (static overview from history CSV, no server)\n       melodias render <dir>     (produced video with Remotion)\n       melodias video <dir>      (fast video with ffmpeg)\n       melodias short <dir>      (vertical cut + captions with ffmpeg)\n       melodias refs fetch       (fill the reference library from a source)\n       melodias refs import      (import files or packs into the library)\n       melodias refs generate    (generate reference images with sd-server)
        melodias chip <url|file>  (experimental NES cover of a track)";
@@ -43,44 +43,46 @@ fn main() -> io::Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    if args.first().is_some_and(|arg| arg == "image") {
-        return run_image(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "judge") {
-        return run_judge(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "score") {
-        return run_score(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "youtube") {
-        return run_youtube(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "history") {
-        return run_history(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "backfill") {
-        return run_backfill(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "dashboard") {
-        return run_dashboard(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "export") {
-        return run_export(&args);
-    }
-    if args.first().is_some_and(|arg| arg == "render") {
-        return run_render(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "video") {
-        return run_video(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "short") {
-        return run_short(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "refs") {
-        return run_refs(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "chip") {
-        return run_chip(cfg, &args);
+    if !forces_headless(&args) {
+        if args.first().is_some_and(|arg| arg == "image") {
+            return run_image(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "judge") {
+            return run_judge(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "score") {
+            return run_score(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "youtube") {
+            return run_youtube(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "history") {
+            return run_history(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "backfill") {
+            return run_backfill(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "dashboard") {
+            return run_dashboard(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "export") {
+            return run_export(&args);
+        }
+        if args.first().is_some_and(|arg| arg == "render") {
+            return run_render(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "video") {
+            return run_video(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "short") {
+            return run_short(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "refs") {
+            return run_refs(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "chip") {
+            return run_chip(cfg, &args);
+        }
     }
     if !args.is_empty() {
         return run_headless(cfg, &args);
@@ -92,15 +94,100 @@ fn main() -> io::Result<()> {
     result
 }
 
+/// Subcommand words are also valid vibes. A leading `--headless` or `--`
+/// forces the headless parser instead of the subcommand dispatch, so
+/// `melodias --headless score` runs the vibe `score`. A trailing flag must
+/// not hijack subcommands: `melodias score --headless` stays a `score`
+/// invocation (usage error) instead of a costly GPU run.
+fn forces_headless(args: &[String]) -> bool {
+    args.first()
+        .is_some_and(|arg| arg == "--headless" || arg == "--")
+}
+
+/// A scheme, a `www.` host or a common YouTube host counts as a URL. The check
+/// is case-insensitive and also catches scheme-less links users paste without
+/// `https://`.
+fn looks_like_url(value: &str) -> bool {
+    let value = value.trim().to_ascii_lowercase();
+    value.contains("://")
+        || value.starts_with("www.")
+        || value == "youtu.be"
+        || value.starts_with("youtu.be/")
+        || value == "youtube.com"
+        || value.starts_with("youtube.com/")
+        || value.starts_with("m.youtube.com/")
+        || value.starts_with("music.youtube.com/")
+}
+
+/// Parses the headless forms: `<url> <vibe>`, `<vibe>` and `<vibe>
+/// --no-reference`. `--headless` forces this parser and `--` ends the options,
+/// so a vibe may start with a dash. A single URL is rejected instead of being
+/// used as a vibe, and the first of two positionals must look like a URL.
+fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
+    let mut reference = true;
+    let mut end_of_options = false;
+    let mut positional: Vec<&str> = Vec::new();
+    for arg in args {
+        if !end_of_options && arg == "--" {
+            end_of_options = true;
+        } else if !end_of_options && arg == "--headless" {
+            continue;
+        } else if !end_of_options && arg == "--no-reference" {
+            reference = false;
+        } else if !end_of_options && arg.starts_with('-') {
+            return Err(format!("unknown option: {arg}"));
+        } else {
+            positional.push(arg.trim());
+        }
+    }
+    let (url, vibe) = match positional.as_slice() {
+        [] => return Err("missing the vibe".to_string()),
+        [vibe] => (None, *vibe),
+        [url, vibe] => (Some(*url), *vibe),
+        [_, _, ..] => return Err("too many arguments: expected <url> <vibe> or <vibe>".to_string()),
+    };
+    if vibe.is_empty() {
+        return Err("the vibe cannot be empty".to_string());
+    }
+    if let Some(url) = url {
+        if url.is_empty() {
+            return Err("the reference URL cannot be empty".to_string());
+        }
+        if !looks_like_url(url) {
+            return Err(
+                "the first of two arguments must be a reference URL; quote a multi-word vibe as \
+                 one argument"
+                    .to_string(),
+            );
+        }
+        if !reference {
+            return Err("--no-reference cannot be combined with a reference URL".to_string());
+        }
+        return Ok(pipeline::RunSpec {
+            url: Some(url.to_string()),
+            vibe: vibe.to_string(),
+            reference,
+        });
+    }
+    if looks_like_url(vibe) {
+        return Err("a reference URL also needs a vibe".to_string());
+    }
+    Ok(pipeline::RunSpec {
+        url: None,
+        vibe: vibe.to_string(),
+        reference,
+    })
+}
+
 /// Runs the same pipeline the TUI drives, with a compact terminal view. Stages
 /// are printed as groups with icons and color, and the plain text goes to the
 /// file named by MELODIAS_LOG when it is set.
 fn run_headless(cfg: config::Config, args: &[String]) -> io::Result<()> {
-    let args: Vec<&String> = args.iter().filter(|arg| *arg != "--headless").collect();
-    let [url, vibe] = args.as_slice() else {
+    let spec = parse_headless_args(args).unwrap_or_else(|error| {
+        eprintln!("{error}");
         eprintln!("{USAGE}");
         std::process::exit(2);
-    };
+    });
 
     let host = cfg.ssh_host.clone();
     let gpu = cfg.gpu_label.clone();
@@ -120,7 +207,7 @@ fn run_headless(cfg: config::Config, args: &[String]) -> io::Result<()> {
     out.line(separator, colored);
 
     let (tx, rx) = channel();
-    let decisions = pipeline::spawn(cfg, url.trim().to_string(), vibe.trim().to_string(), tx);
+    let decisions = pipeline::spawn(cfg, spec, tx);
 
     for msg in rx {
         match msg {
@@ -470,8 +557,15 @@ fn run_history(cfg: config::Config, args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
+/// Human-readable reference for the score report. A missing field is an older
+/// run, which must not be confused with the explicit `none` of a vibe-only run.
+fn reference_label(reference: Option<&str>) -> &str {
+    reference.unwrap_or("(not recorded)")
+}
+
 fn print_score(run: &score::RunScore) {
     println!("score: {}", run.dir);
+    println!("reference: {}", reference_label(run.reference.as_deref()));
     for candidate in &run.images {
         println!(
             "  image {:>2} {:>5.1}  {}{}",
@@ -1076,6 +1170,7 @@ impl Reporter {
                 .pretty
                 .then(|| plain.as_str().yellow().bold().to_string()),
             State::Ok => self.pretty.then(|| plain.as_str().green().to_string()),
+            State::Skipped => self.pretty.then(|| plain.as_str().dark_grey().to_string()),
             State::Failed => self.pretty.then(|| plain.as_str().red().bold().to_string()),
             State::Pending => None,
         };
