@@ -175,7 +175,7 @@ fn no_reference_skips_even_a_configured_reference_file() {
 }
 
 #[test]
-fn a_configured_reference_wins_over_the_source_url() {
+fn a_local_audio_reference_skips_the_download() {
     let mut cfg = Config::from_env();
     cfg.audio_reference = PathBuf::from("/tmp/loop.wav");
     let plan = reference_plan(&cfg, &spec(Some("https://youtu.be/x"), true));
