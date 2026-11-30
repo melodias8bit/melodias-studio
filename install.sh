@@ -73,7 +73,7 @@ for tool in yt-dlp scp ssh; do
     case "$tool" in
       yt-dlp) note "optional: yt-dlp is missing, only runs with a reference URL need it" ;;
       scp) note "optional: scp is missing, only a remote reference upload needs it" ;;
-      ssh) note "optional: ssh is missing, only remote services or a remote reference need it" ;;
+      ssh) note "optional: ssh is missing, only remote lifecycle commands or a remote reference need it" ;;
     esac
   fi
 done

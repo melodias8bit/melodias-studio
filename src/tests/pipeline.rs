@@ -208,3 +208,26 @@ fn meta_marks_a_vibe_only_run_as_none() {
         "/models/ref/epic.wav"
     );
 }
+
+#[test]
+fn a_missing_source_url_is_json_null() {
+    assert!(source_url_value(None).is_null());
+    assert_eq!(
+        source_url_value(Some("https://youtu.be/x")),
+        "https://youtu.be/x"
+    );
+}
+
+#[test]
+fn an_existing_run_is_announced_before_it_is_replaced() {
+    let root =
+        std::env::temp_dir().join(format!("melodias-studio-existing-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    assert_eq!(existing_run_warning(&root), None);
+    std::fs::write(root.join("meta.json"), b"{}").unwrap();
+    let warning = existing_run_warning(&root).unwrap();
+    assert!(warning.contains("already has a run"));
+    assert!(warning.contains("replaces its files"));
+    let _ = std::fs::remove_dir_all(root);
+}

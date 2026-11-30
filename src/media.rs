@@ -47,20 +47,41 @@ pub struct Preflight {
 }
 
 pub fn preflight(cfg: &crate::config::Config, needs: Preflight) -> Result<()> {
-    let mut tools = vec!["ffmpeg", "ffprobe"];
-    if needs.download {
-        tools.push("yt-dlp");
-    }
-    // A local reference needs neither ssh nor scp; only the remote push does.
-    if needs.upload && !cfg.ssh_host.trim().is_empty() {
-        tools.extend(["ssh", "scp"]);
-    }
-    for bin in tools {
+    for bin in required_tools(cfg, needs) {
         if which(bin).is_none() {
             bail!("{bin} is not on PATH");
         }
     }
     Ok(())
+}
+
+/// The binaries preflight checks for this run. `ffmpeg` and `ffprobe` are
+/// always required. `yt-dlp` only downloads a source reference. `ssh` is needed
+/// for a reference push or for any lifecycle command, and `scp` only for the
+/// push, so a local vibe-only run needs neither.
+pub(crate) fn required_tools(cfg: &crate::config::Config, needs: Preflight) -> Vec<&'static str> {
+    let mut tools = vec!["ffmpeg", "ffprobe"];
+    if needs.download {
+        tools.push("yt-dlp");
+    }
+    let remote = !cfg.ssh_host.trim().is_empty();
+    let lifecycle = [
+        &cfg.llm_start_cmd,
+        &cfg.llm_stop_cmd,
+        &cfg.sd_start_cmd,
+        &cfg.sd_stop_cmd,
+        &cfg.audio_start_cmd,
+        &cfg.audio_stop_cmd,
+    ]
+    .into_iter()
+    .any(|command| !command.trim().is_empty());
+    if remote && (needs.upload || lifecycle) {
+        tools.push("ssh");
+    }
+    if remote && needs.upload {
+        tools.push("scp");
+    }
+    tools
 }
 
 fn which(bin: &str) -> Option<PathBuf> {
@@ -979,5 +1000,81 @@ mod short_tests {
     #[test]
     fn escapes_drawtext_specials() {
         assert_eq!(escape_drawtext("a:b,c'd"), "a\\:b\\,c\\'d");
+    }
+}
+
+#[cfg(test)]
+mod preflight_tests {
+    use super::*;
+    use crate::config::Config;
+
+    fn local() -> Config {
+        let mut cfg = Config::from_env();
+        cfg.ssh_host = String::new();
+        cfg.llm_start_cmd = String::new();
+        cfg.llm_stop_cmd = String::new();
+        cfg.sd_start_cmd = String::new();
+        cfg.sd_stop_cmd = String::new();
+        cfg.audio_start_cmd = String::new();
+        cfg.audio_stop_cmd = String::new();
+        cfg
+    }
+
+    #[test]
+    fn a_local_vibe_only_run_needs_no_reference_tools() {
+        let tools = required_tools(
+            &local(),
+            Preflight {
+                download: false,
+                upload: false,
+            },
+        );
+        assert_eq!(tools, vec!["ffmpeg", "ffprobe"]);
+    }
+
+    #[test]
+    fn a_local_source_run_needs_yt_dlp_but_not_ssh() {
+        let tools = required_tools(
+            &local(),
+            Preflight {
+                download: true,
+                upload: true,
+            },
+        );
+        assert!(tools.contains(&"yt-dlp"));
+        assert!(!tools.contains(&"ssh"));
+        assert!(!tools.contains(&"scp"));
+    }
+
+    #[test]
+    fn a_remote_lifecycle_command_requires_ssh() {
+        let mut cfg = local();
+        cfg.ssh_host = "studio-gpu".to_string();
+        cfg.llm_start_cmd = "serve-llm.sh start".to_string();
+        let tools = required_tools(
+            &cfg,
+            Preflight {
+                download: false,
+                upload: false,
+            },
+        );
+        assert!(tools.contains(&"ssh"));
+        assert!(!tools.contains(&"scp"));
+    }
+
+    #[test]
+    fn a_remote_reference_upload_requires_ssh_and_scp() {
+        let mut cfg = local();
+        cfg.ssh_host = "studio-gpu".to_string();
+        let tools = required_tools(
+            &cfg,
+            Preflight {
+                download: false,
+                upload: true,
+            },
+        );
+        assert!(tools.contains(&"ssh"));
+        assert!(tools.contains(&"scp"));
+        assert!(!tools.contains(&"yt-dlp"));
     }
 }

@@ -69,3 +69,35 @@ fn headless_is_accepted_as_a_noop() {
     let spec = parse_headless_args(&args(&["--headless", "vibe"])).unwrap();
     assert_eq!(spec.vibe, "vibe");
 }
+
+#[test]
+fn headless_forces_a_command_word_to_be_a_vibe() {
+    assert!(forces_headless(&args(&["--headless", "score"])));
+    let spec = parse_headless_args(&args(&["--headless", "score"])).unwrap();
+    assert_eq!(spec.vibe, "score");
+    assert_eq!(spec.url, None);
+}
+
+#[test]
+fn a_double_dash_ends_the_options() {
+    assert!(forces_headless(&args(&["--", "score"])));
+    let spec = parse_headless_args(&args(&["--", "-epic drone"])).unwrap();
+    assert_eq!(spec.vibe, "-epic drone");
+    assert_eq!(spec.url, None);
+}
+
+#[test]
+fn subcommand_words_are_not_forced_headless_by_default() {
+    assert!(!forces_headless(&args(&["history"])));
+    assert!(!forces_headless(&args(&["score", "output/slug"])));
+}
+
+#[test]
+fn a_missing_reference_is_not_mistaken_for_none() {
+    assert_eq!(reference_label(Some("none")), "none");
+    assert_eq!(
+        reference_label(Some("/models/ref/epic.wav")),
+        "/models/ref/epic.wav"
+    );
+    assert_eq!(reference_label(None), "(not recorded)");
+}

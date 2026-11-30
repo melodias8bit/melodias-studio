@@ -51,6 +51,7 @@ run:
 
 generate:
 	@test -n "$(VIBE)" || { echo 'missing VIBE="..."'; exit 2; }
+	@if [ "$(NO_REFERENCE)" = "1" ] && [ -n "$(URL)" ]; then echo 'NO_REFERENCE=1 cannot be combined with URL'; exit 2; fi
 	@mkdir -p "$(LOG_DIR)"
 	@$(CARGO) build --release
 	@log="$(LOG_DIR)/run-$$(date +%Y%m%d-%H%M%S).log"; \

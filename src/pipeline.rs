@@ -72,6 +72,23 @@ fn reference_value(remote: Option<&str>) -> &str {
     remote.unwrap_or("none")
 }
 
+/// `source_url` is JSON null when the run has no source, so score and history
+/// can distinguish a vibe-only run from an older entry with no field.
+fn source_url_value(url: Option<&str>) -> serde_json::Value {
+    serde_json::json!(url)
+}
+
+/// Referenced and vibe-only runs share `output/<slug>`. Warn before a rerun
+/// replaces an existing `meta.json` instead of silently mixing the two modes.
+fn existing_run_warning(root: &Path) -> Option<String> {
+    root.join("meta.json").is_file().then(|| {
+        format!(
+            "warning: {} already has a run; this one replaces its files",
+            root.display()
+        )
+    })
+}
+
 #[derive(Clone, Debug)]
 pub struct Candidate {
     pub file: PathBuf,
@@ -183,6 +200,9 @@ fn run(
     let clock = Instant::now();
 
     log(tx, format!("working in {}", root.display()));
+    if let Some(warning) = existing_run_warning(&root) {
+        log(tx, warning);
+    }
     log(
         tx,
         format!("audio seed {seed} · image seed {image_seed} · {count} candidates"),
@@ -588,7 +608,7 @@ fn run(
 
         let meta = serde_json::json!({
             "slug": slug,
-            "source_url": spec.url.as_deref(),
+            "source_url": source_url_value(spec.url.as_deref()),
             "vibe": vibe,
             "image_prompt": &image_prompt.positive,
             "seed": selected_audio.seed,

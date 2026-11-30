@@ -28,7 +28,7 @@ use crossterm::style::Stylize;
 
 use pipeline::{Msg, State};
 
-const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe>     (headless, with a timbre reference)\n       melodias <vibe> [--no-reference] (headless, vibe-only)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
+const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe>     (headless, with a timbre reference)\n       melodias <vibe> [--no-reference] (headless, vibe-only)\n       melodias --headless <vibe> [--no-reference] (headless, even for a command word)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
        melodias backfill [dir]   (score finished runs into the history database)\n       melodias dashboard        (local read-only charts over the database)
        melodias export <runs-csv> <out-dir> (static overview from history CSV, no server)\n       melodias render <dir>     (produced video with Remotion)\n       melodias video <dir>      (fast video with ffmpeg)\n       melodias short <dir>      (vertical cut + captions with ffmpeg)\n       melodias refs fetch       (fill the reference library from a source)\n       melodias refs import      (import files or packs into the library)\n       melodias refs generate    (generate reference images with sd-server)
        melodias chip <url|file>  (experimental NES cover of a track)";
@@ -43,44 +43,46 @@ fn main() -> io::Result<()> {
         println!("{USAGE}");
         return Ok(());
     }
-    if args.first().is_some_and(|arg| arg == "image") {
-        return run_image(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "judge") {
-        return run_judge(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "score") {
-        return run_score(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "youtube") {
-        return run_youtube(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "history") {
-        return run_history(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "backfill") {
-        return run_backfill(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "dashboard") {
-        return run_dashboard(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "export") {
-        return run_export(&args);
-    }
-    if args.first().is_some_and(|arg| arg == "render") {
-        return run_render(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "video") {
-        return run_video(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "short") {
-        return run_short(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "refs") {
-        return run_refs(cfg, &args);
-    }
-    if args.first().is_some_and(|arg| arg == "chip") {
-        return run_chip(cfg, &args);
+    if !forces_headless(&args) {
+        if args.first().is_some_and(|arg| arg == "image") {
+            return run_image(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "judge") {
+            return run_judge(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "score") {
+            return run_score(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "youtube") {
+            return run_youtube(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "history") {
+            return run_history(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "backfill") {
+            return run_backfill(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "dashboard") {
+            return run_dashboard(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "export") {
+            return run_export(&args);
+        }
+        if args.first().is_some_and(|arg| arg == "render") {
+            return run_render(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "video") {
+            return run_video(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "short") {
+            return run_short(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "refs") {
+            return run_refs(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "chip") {
+            return run_chip(cfg, &args);
+        }
     }
     if !args.is_empty() {
         return run_headless(cfg, &args);
@@ -92,18 +94,32 @@ fn main() -> io::Result<()> {
     result
 }
 
+/// Subcommand words are also valid vibes. `--headless` anywhere or a leading
+/// `--` forces the headless parser instead of the subcommand dispatch, so
+/// `melodias --headless score` runs the vibe `score`.
+fn forces_headless(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == "--headless") || args.first().is_some_and(|arg| arg == "--")
+}
+
 /// Parses the headless forms: `<url> <vibe>`, `<vibe>` and `<vibe>
-/// --no-reference`. `--headless` is accepted as a no-op so the Makefile can pass
-/// it explicitly. A single URL is rejected instead of being used as a vibe.
+/// --no-reference`. `--headless` forces this parser and `--` ends the options,
+/// so a vibe may start with a dash. A single URL is rejected instead of being
+/// used as a vibe.
 fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
     let mut reference = true;
+    let mut end_of_options = false;
     let mut positional: Vec<&str> = Vec::new();
     for arg in args {
-        match arg.as_str() {
-            "--headless" => {}
-            "--no-reference" => reference = false,
-            other if other.starts_with('-') => return Err(format!("unknown option: {other}")),
-            other => positional.push(other.trim()),
+        if !end_of_options && arg == "--" {
+            end_of_options = true;
+        } else if !end_of_options && arg == "--headless" {
+            continue;
+        } else if !end_of_options && arg == "--no-reference" {
+            reference = false;
+        } else if !end_of_options && arg.starts_with('-') {
+            return Err(format!("unknown option: {arg}"));
+        } else {
+            positional.push(arg.trim());
         }
     }
     let (url, vibe) = match positional.as_slice() {
@@ -516,9 +532,15 @@ fn run_history(cfg: config::Config, args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
+/// Human-readable reference for the score report. A missing field is an older
+/// run, which must not be confused with the explicit `none` of a vibe-only run.
+fn reference_label(reference: Option<&str>) -> &str {
+    reference.unwrap_or("(not recorded)")
+}
+
 fn print_score(run: &score::RunScore) {
     println!("score: {}", run.dir);
-    println!("reference: {}", run.reference.as_deref().unwrap_or("none"));
+    println!("reference: {}", reference_label(run.reference.as_deref()));
     for candidate in &run.images {
         println!(
             "  image {:>2} {:>5.1}  {}{}",

@@ -12,7 +12,8 @@ resumed; the output directory keeps whatever finished before the failure.
 ## Control flow
 
 1. `main` parses args. No args opens the TUI, `<url> <vibe>` or `<vibe> [--no-reference]` runs
-   headless, and the remaining subcommands act on finished runs.
+   headless, and the remaining subcommands act on finished runs. `--headless` or a leading `--`
+   forces the headless parser, so a subcommand word or a dash-leading string can be a vibe.
 2. `pipeline::spawn(cfg, spec, tx)` starts the work on a thread and returns the
    `Sender<Selection>` used to answer the review. `RunSpec` carries the optional URL, the vibe and
    whether a reference is allowed.
@@ -36,8 +37,9 @@ allows `1-9`, `Tab` and `Enter` overrides.
 Before stage 1, `run` calls `media::preflight(cfg, needs)` and `video::preflight()` (Remotion
 project, pnpm and the overlays selected by `ASSEMBLY_PRESET`, or by `VIDEO_PARTICLES` in `manual`
 mode, when the renderer is Remotion). `ffmpeg` and `ffprobe` are always required; `yt-dlp` only
-for `ReferencePlan::Source`, and `ssh`/`scp` only when a reference is pushed to a non-empty
-`SSH_HOST`. Both fail early on purpose so a missing tool does not waste GPU time.
+for `ReferencePlan::Source`, `ssh` for a reference push or a non-empty lifecycle command, and
+`scp` only for the remote push. Both fail early on purpose so a missing tool does not waste GPU
+time.
 
 ## The 11 stages
 
@@ -145,6 +147,7 @@ existing copy when the call fails.
 - TUI layout and snapshot test: `cargo test draws_without_leaving_the_terminal`.
 - Score a finished run without a GPU: `make score DIR=output/<slug>` or
   `cargo run --release -- score output/<slug>`. It reads `audio.reference` and prints
-  `reference: none` or the stored path; `--json` carries the same field. The rubric (`score-v3`)
+  `reference: none`, the stored path, or `reference: (not recorded)` for an older run without the
+  field; `--json` carries the same value with `null` for the missing case. The rubric (`score-v3`)
   is identical for both modes.
 - Read the stop reason after a short run: `jq '.retry.stop' output/<slug>/meta.json`.

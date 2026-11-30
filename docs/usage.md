@@ -8,10 +8,11 @@
 melodias
 ```
 
-The reference URL is optional. Leave it empty to run from the vibe alone; a configured `AUDIO_REFERENCE` is still used when it is set. The URL only conditions timbre.
+The reference URL is optional. Leave it empty to run from the vibe alone; a configured `AUDIO_REFERENCE` is still used when it is set, so press `Ctrl+R` to force vibe-only. The URL only conditions timbre.
 
 - `Tab` switches between the URL and the vibe.
 - `Enter` moves to the next field, then starts the run.
+- `Ctrl+R` toggles vibe-only, which passes `reference: false` and skips the reference stages even when `AUDIO_REFERENCE` is set. A non-empty URL and vibe-only cannot be combined.
 - `Esc` or `Ctrl+C` quits, only once the run finished.
 
 When the pools are ready the run pauses on a review screen. Pick one image and one audio draft with `1-9`, switch sections with `Tab`, and continue with `Enter`. The candidates live under `output/<slug>/candidates/`; open them to compare.
@@ -36,6 +37,8 @@ melodias 'epic 8-bit orchestral finale' --no-reference
 ```
 
 `--no-reference` makes the intent explicit and overrides a configured `AUDIO_REFERENCE`. Combining it with a URL is a usage error, and a single argument that starts with `http://` or `https://` is rejected instead of being used as a vibe. Without the flag, a URL still runs the download path and a configured `AUDIO_REFERENCE` still wins over a missing URL.
+
+A subcommand word can also be a vibe. Prefix the run with `--headless`, or put `--` before the vibe, so `melodias score` stays the scoring command while `melodias --headless score` generates a track from the vibe `score`. The same `--` lets a vibe start with a dash: `melodias -- '-epic drone'`.
 
 The headless mode auto-selects the judge suggestion, or the best-scored pair when the judge is off, so use the TUI when you want to choose. The log receives the same lines as plain text, so it can be read later without escape codes. Quote the URL: a YouTube link copied from a playlist carries `&list=` and `&index=`, which the shell would otherwise split. The exit code is non-zero when a stage fails.
 
@@ -130,7 +133,7 @@ melodias score output/<slug> --json
 make score DIR=output/<slug>
 ```
 
-The image side is palette, contrast at 168 px, text, glow and saturation. The audio side is loudness, true peak, spectral centroid, energy above 5 kHz, build, silence and length. The run score is 60 % technical and 40 % editorial (the judge verdict, when it exists). A run is accepted at 80 total, 85 technical and 70 editorial; without a verdict, the total equals the technical score. The report prints `reference: none` for a vibe-only run or the stored remote path, and `--json` carries the same `reference` field.
+The image side is palette, contrast at 168 px, text, glow and saturation. The audio side is loudness, true peak, spectral centroid, energy above 5 kHz, build, silence and length. The run score is 60 % technical and 40 % editorial (the judge verdict, when it exists). A run is accepted at 80 total, 85 technical and 70 editorial; without a verdict, the total equals the technical score. The report prints `reference: none` for a vibe-only run, the stored remote path for a referenced run, or `reference: (not recorded)` for a pre-feature run without the field. `--json` carries the same value, with `null` for a missing field.
 
 The text check uses `tesseract`. Without it, `IMG_TEXT` is skipped and the image side is renormalized over the remaining metrics.
 
@@ -276,7 +279,7 @@ Override the paths with `CHIP_VENV`, `FAMISTUDIO_BIN` and `DOTNET_ROOT`. The pro
 | `make status` | Service state on the host over SSH |
 | `make deploy` | Copies `deploy/` to the host and fixes permissions |
 
-`make generate` builds the release binary first, so the run does not pay debug overhead. With no `URL` it runs vibe-only; `NO_REFERENCE=1` passes `--no-reference` explicitly, and a configured `AUDIO_REFERENCE` would otherwise be used.
+`make generate` builds the release binary first, so the run does not pay debug overhead. With no `URL` it runs vibe-only; `NO_REFERENCE=1` passes `--no-reference` explicitly, and a configured `AUDIO_REFERENCE` would otherwise be used. `NO_REFERENCE=1` with a non-empty `URL` is rejected, matching the CLI.
 
 ## Output
 
@@ -293,6 +296,8 @@ output/<slug>/
 ├── short.txt      # paste-ready English captions per platform
 └── work/          # source, reference and final take (source and reference only with a URL or AUDIO_REFERENCE)
 ```
+
+The folder is derived from the vibe, so a referenced run and a vibe-only run with the same vibe share `output/<slug>/`. When `meta.json` is already there, the log warns that the new run replaces its files.
 
 ## Screenshots
 

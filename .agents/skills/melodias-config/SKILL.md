@@ -105,8 +105,8 @@ audio_stop_cmd = ""
 ```
 
 `media::preflight` requires `ffmpeg` and `ffprobe` on PATH. It adds `yt-dlp` only when the run
-downloads a reference and `ssh`/`scp` only when a reference is pushed to a non-empty `SSH_HOST`,
-so a local vibe-only run needs neither.
+downloads a reference, `ssh` when a reference is pushed or any lifecycle command targets a
+non-empty `SSH_HOST`, and `scp` only for that push, so a local vibe-only run needs neither.
 
 Without a URL and without `AUDIO_REFERENCE`, a run is vibe-only: stages 4 to 6 report `Skipped`,
 the ACE-Step request omits `reference_audio` and `meta.json` stores `audio.reference: "none"`.
