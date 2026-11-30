@@ -93,6 +93,12 @@ fn subcommand_words_are_not_forced_headless_by_default() {
 }
 
 #[test]
+fn a_trailing_headless_flag_does_not_hijack_subcommands() {
+    assert!(!forces_headless(&args(&["score", "--headless"])));
+    assert!(!forces_headless(&args(&["dashboard", "--headless"])));
+}
+
+#[test]
 fn a_missing_reference_is_not_mistaken_for_none() {
     assert_eq!(reference_label(Some("none")), "none");
     assert_eq!(

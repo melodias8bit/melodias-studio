@@ -94,11 +94,14 @@ fn main() -> io::Result<()> {
     result
 }
 
-/// Subcommand words are also valid vibes. `--headless` anywhere or a leading
-/// `--` forces the headless parser instead of the subcommand dispatch, so
-/// `melodias --headless score` runs the vibe `score`.
+/// Subcommand words are also valid vibes. A leading `--headless` or `--`
+/// forces the headless parser instead of the subcommand dispatch, so
+/// `melodias --headless score` runs the vibe `score`. A trailing flag must
+/// not hijack subcommands: `melodias score --headless` stays a `score`
+/// invocation (usage error) instead of a costly GPU run.
 fn forces_headless(args: &[String]) -> bool {
-    args.iter().any(|arg| arg == "--headless") || args.first().is_some_and(|arg| arg == "--")
+    args.first()
+        .is_some_and(|arg| arg == "--headless" || arg == "--")
 }
 
 /// Parses the headless forms: `<url> <vibe>`, `<vibe>` and `<vibe>
