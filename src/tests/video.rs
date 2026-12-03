@@ -10,12 +10,11 @@ fn parses_the_particle_option() {
 }
 
 #[test]
-fn requires_the_overlays_of_the_selected_particles() {
-    assert!(required_overlays("bokeh").contains(&"particles-bokeh.mp4"));
-    assert!(!required_overlays("bokeh").contains(&"particles-sparks.mp4"));
-    assert!(required_overlays("sparks").contains(&"particles-sparks.mp4"));
-    assert!(!required_overlays("sparks").contains(&"particles-bokeh.mp4"));
-    assert_eq!(required_overlays("both").len(), 3);
+fn the_remotion_composition_needs_no_fixed_overlays() {
+    // The still itself moves (Ken Burns pan and zoom) and the waveform is
+    // generated per run, so the check only covers the project and pnpm.
+    let cfg = crate::config::Config::from_env();
+    assert!(super::project_dir(&cfg).is_absolute());
 }
 
 #[test]
@@ -57,7 +56,7 @@ fn each_preset_changes_only_the_zoom_and_the_waveform() {
     assert!(standard.contains("min(zoom+0.00015,1.08)"));
     assert!(standard.contains("mode=cline"));
     assert!(driving.contains("min(zoom+0.000225,1.12)"));
-    assert!(driving.contains("mode=bars"));
+    assert!(driving.contains("mode=line"));
 
     let preset_tokens = [
         "min(zoom+0.000075,1.04)",
@@ -65,7 +64,7 @@ fn each_preset_changes_only_the_zoom_and_the_waveform() {
         "min(zoom+0.000225,1.12)",
         "mode=p2p",
         "mode=cline",
-        "mode=bars",
+        "mode=line",
     ];
     let without_preset = |text: &str| {
         preset_tokens

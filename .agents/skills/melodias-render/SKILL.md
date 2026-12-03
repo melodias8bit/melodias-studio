@@ -1,6 +1,6 @@
 ---
 name: melodias-render
-description: Render, re-render or diagnose the video of a finished melodias-studio run, including the Remotion default, the explicit ffmpeg fast path, particles and overlay requirements, meta.json video fields and the render commands. Use this whenever a run has no video, the Remotion render fails or takes too long, video.mp4 or video-ffmpeg.mp4 looks wrong, overlays or particles are missing, or you need to choose between make render, make video and make image.
+description: Render, re-render or diagnose the video of a finished melodias-studio run, including the Remotion default, the explicit ffmpeg fast path, Ken Burns motion and waveform modes, meta.json video fields and the render commands. Use this whenever a run has no video, the Remotion render fails or takes too long, video.mp4 or video-ffmpeg.mp4 looks wrong, or you need to choose between make render, make video and make image.
 ---
 
 # Melodias video rendering
@@ -16,8 +16,9 @@ Renderer selection comes from `VIDEO_RENDERER` (`remotion` or `ffmpeg`, default 
 The assembly preset comes from `ASSEMBLY_PRESET` (`auto` by default) and the vibe. `auto` maps
 calm words to `calm`, driving words to `driving`, and anything else to `standard`; the earliest
 keyword wins. `ASSEMBLY_PRESET=calm|driving|standard` forces one and `manual` keeps the old
-`VIDEO_PARTICLES` behavior. The preset chooses particles, zoom depth and waveform mode and is
-recorded under `video.preset` in `meta.json`.
+`VIDEO_PARTICLES` behavior. The preset chooses zoom depth, pan direction and waveform mode and is
+recorded under `video.preset` in `meta.json`. (`video.preset.particles` is still recorded for
+history, but the composition no longer blends particle overlays.)
 
 ## Commands
 
@@ -27,6 +28,8 @@ so a render started from elsewhere looks for the wrong project.
 | Need | Command | Renderer |
 | --- | --- | --- |
 | Re-render with the channel look | `make render DIR=output/<slug>` | Remotion, always |
+| Preview the screen shake presets | `pnpm exec remotion render src/index.ts ScreenShakeDemo out.mp4` (from `video/`) | Remotion demo, not a run |
+| Preview the 3D camera moves | `pnpm exec remotion render src/index.ts ParallaxDemo out.mp4` (from `video/`) | Remotion demo, not a run |
 | Fast re-render while iterating | `make video DIR=output/<slug>` | ffmpeg, always |
 | New thumbnail and then a video | `make image DIR=output/<slug>` | configured renderer |
 | Same without make | `cargo run --release -- render output/<slug>` | Remotion |
@@ -41,32 +44,24 @@ is missing.
 `video::render` (pipeline stage 11) and `video::render_remotion` (`melodias render`) share the
 same steps:
 
-1. `check_remotion` verifies `VIDEO_PROJECT/node_modules`, `pnpm` on PATH, and every overlay
-   required by the preset particle layer (or `VIDEO_PARTICLES` in `manual` mode).
+1. `check_remotion` verifies `VIDEO_PROJECT/node_modules` and `pnpm` on PATH.
 2. Copies the still and track into `video/public/current/` as `thumbnail.png` and `audio.mp3`.
 3. Runs `media::waveform_overlay`, which writes `waveform.mp4` next to them with the preset
-   `showwaves` mode.
-4. Writes `video/props.json` with `durationSec`, `channel: "melodias8bit"`, `particles` and
-   `zoom`.
+   `showwaves` mode (`p2p`, `cline` or `line`).
+4. Writes `video/props.json` with `durationSec`, `channel: "melodias8bit"`, `particles`,
+   `preset` and `zoom`.
 5. Runs:
    `pnpm exec remotion render src/index.ts MelodiasVideo <output> --props=video/props.json --concurrency=4`
 6. Renders to `work/video-remotion.mp4` first. On success it renames that file to `video.mp4`.
    On failure it deletes the temp file and returns the error.
 
-A full Remotion render takes about 12 minutes. The composition always adds the birds layer; the
-particles layer and the zoom come from the preset.
-
-Overlay requirements in `video/public/overlays/`:
-
-| Particle layer | Files |
-| --- | --- |
-| `both` (default) | `particles-bokeh.mp4`, `particles-sparks.mp4`, `birds.mp4` |
-| `bokeh` | `particles-bokeh.mp4`, `birds.mp4` |
-| `sparks` | `particles-sparks.mp4`, `birds.mp4` |
-
-`both` is also used when the value is empty. Anything else fails with a message naming the
-accepted values. The overlays are assets, not generated files; do not create placeholders to get
-past the check.
+A full Remotion render takes about 12 minutes. The composition moves the still itself: a slow
+zoom plus a pan whose direction comes from the preset (`driving` sweeps sideways, `calm` tilts
+up, anything else drifts the other way), a subtle `ScreenShake` over the zoom, a few procedural
+`Dust` motes (density by preset), with the generated waveform, a channel label and fades.
+No fixed overlay clips are needed; the old `particles-*.mp4` and `birds.mp4` files in
+`video/public/overlays/` are unused by the composition (the site build still copies `birds.mp4`
+from there).
 
 `video/public/current/` and `video/props.json` are gitignored. They are overwritten on every
 render, so never edit them by hand or read them as a source of truth.
@@ -79,7 +74,7 @@ render, so never edit them by hand or read them as a source of truth.
 - Still image with a `zoompan` whose step and ceiling come from the preset (standard 1.00 to
   1.08), 30 fps.
 - A dark band at the bottom and a `showwaves` waveform in `0x56d4dd` at 55% opacity; the mode
-  comes from the preset (`p2p`, `cline` or `bars`).
+  comes from the preset (`p2p`, `cline` or `line`).
 - The generic particle sprite overlay, unchanged by the preset.
 - Fade in from 0 s for 1.5 s and fade out for the last 3 s.
 - `libx264`, `veryfast`, CRF 21, AAC 192k, `+faststart`, trimmed to the audio duration.

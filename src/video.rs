@@ -20,13 +20,15 @@ pub struct Rendered {
 
 /// Checks the renderer before the GPU work starts, so a missing Remotion
 /// project does not waste a whole run. The preset is resolved here too, so an
-/// invalid `ASSEMBLY_PRESET` fails early.
+/// invalid `ASSEMBLY_PRESET` fails early. The composition moves the still
+/// itself (Ken Burns pan and zoom) plus a generated waveform overlay, so no
+/// fixed overlay clips are required.
 pub fn preflight(cfg: &Config, vibe: &str) -> Result<()> {
-    let preset = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles)?;
+    let _ = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles)?;
     if renderer(cfg)? == "ffmpeg" {
         return Ok(());
     }
-    check_remotion(cfg, &preset.particles)
+    check_remotion(cfg)
 }
 
 pub fn render(
@@ -107,7 +109,7 @@ fn render_remotion_with(
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    check_remotion(cfg, &preset.particles)?;
+    check_remotion(cfg)?;
     let project = project_dir(cfg);
     let current = project.join("public").join("current");
     std::fs::create_dir_all(&current)?;
@@ -129,6 +131,7 @@ fn render_remotion_with(
             "durationSec": duration,
             "channel": "melodias8bit",
             "particles": &preset.particles,
+            "preset": preset.id,
             "zoom": preset.zoom,
         }))?,
     )?;
@@ -160,7 +163,7 @@ fn render_remotion_with(
     Ok(())
 }
 
-fn check_remotion(cfg: &Config, particles: &str) -> Result<()> {
+fn check_remotion(cfg: &Config) -> Result<()> {
     let project = project_dir(cfg);
     if !project.join("node_modules").is_dir() {
         bail!(
@@ -170,12 +173,6 @@ fn check_remotion(cfg: &Config, particles: &str) -> Result<()> {
     }
     if !pnpm_available() {
         bail!("pnpm is not on PATH; install it or set VIDEO_RENDERER=ffmpeg");
-    }
-    for name in required_overlays(particles) {
-        let path = project.join("public").join("overlays").join(name);
-        if !path.is_file() {
-            bail!("missing Remotion overlay: {}", path.display());
-        }
     }
     Ok(())
 }
@@ -197,14 +194,6 @@ pub fn particles_value(value: &str) -> Result<&'static str> {
         "bokeh" => Ok("bokeh"),
         "sparks" => Ok("sparks"),
         other => bail!("VIDEO_PARTICLES must be both, bokeh or sparks, got {other}"),
-    }
-}
-
-fn required_overlays(particles: &str) -> &'static [&'static str] {
-    match particles {
-        "bokeh" => &["particles-bokeh.mp4", "birds.mp4"],
-        "sparks" => &["particles-sparks.mp4", "birds.mp4"],
-        _ => &["particles-bokeh.mp4", "particles-sparks.mp4", "birds.mp4"],
     }
 }
 

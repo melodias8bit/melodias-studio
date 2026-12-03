@@ -27,7 +27,10 @@ const STANDARD_ZOOM: f64 = 0.08;
 const DRIVING_ZOOM: f64 = 0.12;
 const CALM_WAVEFORM: &str = "p2p";
 const STANDARD_WAVEFORM: &str = "cline";
-const DRIVING_WAVEFORM: &str = "bars";
+/// `line` draws a vertical line per sample, the closest `showwaves` look to a
+/// bar meter. `showwaves` only accepts point, line, p2p and cline: a `bars`
+/// value fails every render that uses the driving preset.
+const DRIVING_WAVEFORM: &str = "line";
 
 /// Vibe words that ask for a softer treatment. Stems catch the inflected forms
 /// without turning into a full stemmer.
