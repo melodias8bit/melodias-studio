@@ -19,7 +19,7 @@ fn driving_vibes_pick_the_driving_preset() {
     assert_eq!(preset.id, "driving");
     assert_eq!(preset.particles, "sparks");
     assert_eq!(preset.zoom, 0.12);
-    assert_eq!(preset.waveform, "bars");
+    assert_eq!(preset.waveform, "line");
 }
 
 #[test]
@@ -107,6 +107,6 @@ fn a_preset_serializes_for_meta_json() {
     assert_eq!(value["id"], "driving");
     assert_eq!(value["particles"], "sparks");
     assert_eq!(value["zoom"], 0.12);
-    assert_eq!(value["waveform"], "bars");
+    assert_eq!(value["waveform"], "line");
     assert!(value["reason"].as_str().unwrap().contains("epic"));
 }

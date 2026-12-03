@@ -95,7 +95,7 @@ The channel medium is a hard rule: the audio prompt always gets `AUDIO_STYLE`, e
 
 An empty environment variable is ignored, so to run locally use `ssh_host = ""` in `config.toml` instead of `SSH_HOST=`.
 
-The pipeline renders with Remotion by default. Before the GPU stages it checks `VIDEO_PROJECT`, `pnpm` and the overlays selected by `ASSEMBLY_PRESET` (or `VIDEO_PARTICLES` in `manual` mode); if something is missing the run fails there with the command to fix it. It never falls back to ffmpeg on its own. `VIDEO_RENDERER=ffmpeg` or `melodias video <dir>` is the explicit fast path.
+The pipeline renders with Remotion by default. Before the GPU stages it checks `VIDEO_PROJECT/node_modules` and `pnpm` on PATH; if something is missing the run fails there with the command to fix it. It never falls back to ffmpeg on its own. `VIDEO_RENDERER=ffmpeg` or `melodias video <dir>` is the explicit fast path.
 
 The assembly preset reads the vibe before rendering. `auto` picks `calm` for words like `chill`, `soft` or `lullaby`, `driving` for words like `epic`, `battle` or `fast`, and `standard` when no keyword matches; the earliest keyword wins. `ASSEMBLY_PRESET=calm|driving|standard` forces one, and `manual` keeps the old `VIDEO_PARTICLES` behavior with the standard zoom and waveform. The choice and its reason are recorded under `video.preset` in `meta.json`.
 

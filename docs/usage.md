@@ -217,7 +217,7 @@ be attached to a release or shared offline without the database.
 
 ### Produced video with Remotion
 
-For the richer composition (bokeh overlays, birds, audio-reactive bars, channel label):
+For the richer composition (slow pan and zoom, audio-reactive waveform, channel label):
 
 ```bash
 cd video && pnpm install && cd ..

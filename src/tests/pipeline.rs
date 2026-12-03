@@ -154,7 +154,7 @@ fn the_video_meta_records_the_preset_and_its_reason() {
     assert_eq!(video["particles"], video["preset"]["particles"]);
     assert_eq!(video["preset"]["id"], "driving");
     assert_eq!(video["preset"]["zoom"], 0.12);
-    assert_eq!(video["preset"]["waveform"], "bars");
+    assert_eq!(video["preset"]["waveform"], "line");
     assert!(video["preset"]["reason"].as_str().unwrap().contains("epic"));
 }
 

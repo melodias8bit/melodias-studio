@@ -2,29 +2,28 @@ import React from 'react';
 import {
   AbsoluteFill,
   Audio,
-  Img,
-  Loop,
   OffthreadVideo,
   interpolate,
   staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
+import {Dust} from './Dust';
+import {ScreenShake} from './ScreenShake';
 
 export type MelodiasVideoProps = {
   durationSec: number;
   channel: string;
   particles?: 'both' | 'bokeh' | 'sparks';
+  preset?: string;
   zoom?: number;
 };
 
 export const MelodiasVideo: React.FC<MelodiasVideoProps> = ({
   channel,
-  particles = 'both',
+  preset = 'standard',
   zoom = 0.08,
 }) => {
-  const showBokeh = particles !== 'sparks';
-  const showSparks = particles !== 'bokeh';
   const frame = useCurrentFrame();
   const {fps, durationInFrames} = useVideoConfig();
 
@@ -37,6 +36,22 @@ export const MelodiasVideo: React.FC<MelodiasVideoProps> = ({
       extrapolateRight: 'clamp',
     },
   );
+  // Cheap Ken Burns drift: the still itself pans while it zooms, so no fixed
+  // overlay clips are needed. Pixels at 1080p; the black surround covers the
+  // uncovered edges while the scale stays near 1.
+  const drift = zoom * 250;
+  const [xFrom, xTo, yFrom, yTo] =
+    preset === 'driving'
+      ? [drift, -drift, drift * 0.3, -drift * 0.3]
+      : preset === 'calm'
+        ? [0, 0, drift * 0.5, -drift * 0.5]
+        : [-drift, drift, 0, 0];
+  const x = interpolate(frame, [0, durationInFrames], [xFrom, xTo], {
+    extrapolateRight: 'clamp',
+  });
+  const y = interpolate(frame, [0, durationInFrames], [yFrom, yTo], {
+    extrapolateRight: 'clamp',
+  });
   const fadeIn = interpolate(frame, [0, fps * 1.5], [0, 1], {
     extrapolateRight: 'clamp',
   });
@@ -51,55 +66,21 @@ export const MelodiasVideo: React.FC<MelodiasVideoProps> = ({
     <AbsoluteFill style={{backgroundColor: 'black'}}>
       <AbsoluteFill
         style={{
-          transform: `scale(${scale})`,
+          transform: `scale(${scale}) translate(${x}px, ${y}px)`,
           filter: 'saturate(1.06) contrast(1.03)',
         }}
       >
-        <Img
+        <ScreenShake
           src={staticFile('current/thumbnail.png')}
-          style={{width: '100%', height: '100%', objectFit: 'cover'}}
+          intensity="subtle"
+          scale={1.03}
+          seed={7}
         />
       </AbsoluteFill>
 
-      {showBokeh ? (
-        <AbsoluteFill style={{mixBlendMode: 'screen', opacity: 0.55}}>
-          <Loop durationInFrames={Math.round(45.42 * fps)}>
-            <OffthreadVideo
-              src={staticFile('overlays/particles-bokeh.mp4')}
-              muted
-              style={{width: '100%', height: '100%', objectFit: 'cover'}}
-            />
-          </Loop>
-        </AbsoluteFill>
-      ) : null}
-
-      {showSparks ? (
-        <AbsoluteFill style={{mixBlendMode: 'screen', opacity: 0.45}}>
-          <Loop durationInFrames={Math.round(49.47 * fps)}>
-            <OffthreadVideo
-              src={staticFile('overlays/particles-sparks.mp4')}
-              muted
-              style={{width: '100%', height: '100%', objectFit: 'cover'}}
-            />
-          </Loop>
-        </AbsoluteFill>
-      ) : null}
-
-      <AbsoluteFill
-        style={{
-          mixBlendMode: 'screen',
-          opacity: 0.32,
-          clipPath: 'inset(0 0 35% 0)',
-        }}
-      >
-        <Loop durationInFrames={Math.round(10.73 * fps)}>
-          <OffthreadVideo
-            src={staticFile('overlays/birds.mp4')}
-            muted
-            style={{width: '100%', height: '100%', objectFit: 'cover'}}
-          />
-        </Loop>
-      </AbsoluteFill>
+      <Dust
+        count={preset === 'driving' ? 44 : preset === 'calm' ? 20 : 32}
+      />
 
       <AbsoluteFill
         style={{

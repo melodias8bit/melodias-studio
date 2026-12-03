@@ -30,7 +30,7 @@ Rust 1.90+ (edition 2024) TUI + CLI (binary `melodias`). A vibe, with an optiona
 Runtime and config:
 
 - Empty environment variables are ignored (`config.rs::env` filters them), so `SSH_HOST=` does not switch to local mode: it falls back to the file and then to `root@192.168.88.38`. Disable SSH and lifecycle commands in `config.toml` (`ssh_host = ""`, `*_cmd = ""`).
-- `media::preflight` requires `ffmpeg` and `ffprobe` on `PATH`; `yt-dlp` only when the run downloads a reference, `ssh` only when a lifecycle command or a reference push targets a non-empty `SSH_HOST`, and `scp` only for that push. `video::preflight` adds `pnpm`, `VIDEO_PROJECT/node_modules` and the overlays selected by `VIDEO_PARTICLES`.
+- `media::preflight` requires `ffmpeg` and `ffprobe` on `PATH`; `yt-dlp` only when the run downloads a reference, `ssh` only when a lifecycle command or a reference push targets a non-empty `SSH_HOST`, and `scp` only for that push. `video::preflight` adds `pnpm` and `VIDEO_PROJECT/node_modules`.
 - ACE-Step only reads the nested `options` object: `duration_sec`, `reference_audio`, `sampler_mode` and `negative_prompt` are silently dropped at the top level of `request`.
 - A thumbnail size mismatch is only a warning; `media::png_size` validates the PNG header, not the pixels, so trust the log or `meta.json` for the real size.
 - The run is not resumable and a failed stage aborts it. `output/` and `target/` are gitignored; generated `docs/` images and HTML are committed. Candidates and drafts live in `output/<slug>/candidates/`.
