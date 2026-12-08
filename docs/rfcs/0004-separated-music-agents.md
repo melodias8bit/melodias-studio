@@ -1,6 +1,6 @@
 # 0004 · Separated music responsibilities: multi-agent composition over ACE-Step
 
-Status: proposed. Nothing here is implemented; the current pipeline still does one `text2music` call per take.
+Status: partly implemented. Track A (four agents plus orchestrator, `audio.agents` in `meta.json`) landed in #93; the pipeline no longer does a single arrangement call. Track B (typed `Composition.json`, validator, render) is not implemented.
 
 Date: 2026-11-28
 
