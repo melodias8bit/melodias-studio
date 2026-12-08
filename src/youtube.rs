@@ -5,21 +5,13 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// YouTube rejects titles over 100 characters.
-const TITLE_MAX: usize = 100;
-const TITLE_FALLBACK: &str = "8-bit music";
-const MIN_HASHTAGS: usize = 6;
-const MAX_HASHTAGS: usize = 8;
-
-const DEFAULT_HASHTAGS: [&str; 7] = [
-    "#8BitMusic",
-    "#GamingMusic",
-    "#ChillMusic",
-    "#PixelArt",
-    "#RetroGaming",
-    "#NostalgicMusic",
-    "#Chiptune",
-];
+/// Limits and fallbacks for the YouTube copy, versioned in
+/// `prompts/youtube_defaults.toml` (long copy) and `prompts/shorts.toml`
+/// (short caps). The dedupe helper below is shared; the caps stay different
+/// by design: 8 tags for the upload form, 5 for a caption.
+fn defaults() -> &'static crate::prompts::YoutubeDefaults {
+    crate::prompts::youtube_defaults()
+}
 
 /// Shared by the local LLM and the cloud fallback (`--opencode`). The reply
 /// must be one JSON object so both paths can parse the same way. Text lives
@@ -151,7 +143,7 @@ pub fn from_meta(meta: &serde_json::Value) -> Option<Metadata> {
         .and_then(serde_json::Value::as_str)
         .map(str::trim)
         .filter(|title| !title.is_empty())
-        .unwrap_or(TITLE_FALLBACK);
+        .unwrap_or(defaults().title_fallback.as_str());
     let hashtags = block
         .get("hashtags")
         .and_then(serde_json::Value::as_array)
@@ -170,6 +162,7 @@ pub fn from_meta(meta: &serde_json::Value) -> Option<Metadata> {
 }
 
 fn clean_title(raw: &str, vibe: &str) -> String {
+    let title_max = defaults().title_max;
     let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
     let text = text
         .trim_matches(|character| matches!(character, '"' | '\'' | '`'))
@@ -180,18 +173,19 @@ fn clean_title(raw: &str, vibe: &str) -> String {
         text.to_string()
     };
     text.chars()
-        .take(TITLE_MAX)
+        .take(title_max)
         .collect::<String>()
         .trim_end()
         .to_string()
 }
 
 /// The channel publishes 8-bit music, so the fallback title says it when the
-/// vibe does not. An LLM title is used as written.
+/// vibe does not. An LLM title is used as written. The fallback wording lives
+/// in `prompts/youtube_defaults.toml`.
 fn fallback_title(vibe: &str) -> String {
     let vibe = vibe.trim();
     if vibe.is_empty() {
-        return TITLE_FALLBACK.to_string();
+        return defaults().title_fallback.clone();
     }
     let lower = vibe.to_ascii_lowercase();
     if lower.contains("8-bit") || lower.contains("8bit") || lower.contains("chiptune") {
@@ -201,7 +195,34 @@ fn fallback_title(vibe: &str) -> String {
     }
 }
 
+/// Case-insensitive push with a cap, shared by `clean_hashtags`,
+/// `short_hashtags` and `tags_line` so the three writers dedupe the same way.
+fn push_unique(tags: &mut Vec<String>, tag: String, max: usize) -> bool {
+    if tags.iter().any(|seen| seen.eq_ignore_ascii_case(&tag)) {
+        return false;
+    }
+    if tags.len() >= max {
+        return false;
+    }
+    tags.push(tag);
+    true
+}
+
+/// Fills a tag list up to `min` from a fallback roster, skipping
+/// case-insensitive duplicates. Shared by the long copy (floor from
+/// `youtube_defaults.toml`) and the short caption (roster from `shorts.toml`).
+fn fill_with_fallback(tags: &mut Vec<String>, min: usize, fallback: &[String]) {
+    for tag in fallback {
+        if tags.len() >= min {
+            break;
+        }
+        push_unique(tags, tag.clone(), min);
+    }
+}
+
 fn clean_hashtags(raw: &[String]) -> Vec<String> {
+    let max = defaults().max_hashtags;
+    let min = defaults().min_hashtags;
     let mut tags: Vec<String> = Vec::new();
     for item in raw {
         let body: String = item
@@ -214,22 +235,12 @@ fn clean_hashtags(raw: &[String]) -> Vec<String> {
             continue;
         }
         let tag = format!("#{body}");
-        if tags.iter().any(|seen| seen.eq_ignore_ascii_case(&tag)) {
-            continue;
-        }
-        tags.push(tag);
-        if tags.len() == MAX_HASHTAGS {
+        push_unique(&mut tags, tag, max);
+        if tags.len() == max {
             break;
         }
     }
-    for fallback in DEFAULT_HASHTAGS {
-        if tags.len() >= MIN_HASHTAGS {
-            break;
-        }
-        if !tags.iter().any(|seen| seen.eq_ignore_ascii_case(fallback)) {
-            tags.push(fallback.to_string());
-        }
-    }
+    fill_with_fallback(&mut tags, min, &defaults().default_hashtags);
     tags
 }
 
@@ -249,7 +260,7 @@ pub const SHORT_PLATFORMS: [&str; 3] = ["tiktok", "shorts", "reels"];
 pub fn short_caption(title: &str, vibe: &str, hashtags: &[String], platform: &str) -> String {
     let title = title.trim();
     let title = if title.is_empty() {
-        TITLE_FALLBACK
+        defaults().title_fallback.as_str()
     } else {
         title
     };
@@ -276,10 +287,7 @@ pub fn tags_line(hashtags: &[String]) -> String {
         if tag.is_empty() {
             continue;
         }
-        if tags.iter().any(|seen| seen.eq_ignore_ascii_case(&tag)) {
-            continue;
-        }
-        tags.push(tag);
+        push_unique(&mut tags, tag, usize::MAX);
     }
     tags.join(", ")
 }
@@ -336,22 +344,12 @@ fn short_hashtags(hashtags: &[String]) -> Vec<String> {
         } else {
             format!("#{tag}")
         };
-        if tags.iter().any(|seen| seen.eq_ignore_ascii_case(&tag)) {
-            continue;
-        }
-        tags.push(tag);
+        push_unique(&mut tags, tag, max);
         if tags.len() == max {
             break;
         }
     }
-    for fallback in &shorts.fallback_hashtags {
-        if tags.len() >= max {
-            break;
-        }
-        if !tags.iter().any(|seen| seen.eq_ignore_ascii_case(fallback)) {
-            tags.push(fallback.to_string());
-        }
-    }
+    fill_with_fallback(&mut tags, max, &shorts.fallback_hashtags);
     tags
 }
 

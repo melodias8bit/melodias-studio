@@ -1,0 +1,21 @@
+# Fallback copy for the YouTube upload: title cap, fallback title and the tag
+# floor/ceiling filled when the LLM answer is short. The short caps live in
+# shorts.toml (max_hashtags = 5 there); the long ceiling lives here (8) so the
+# two writers share the dedupe helper but keep their own limits by design.
+version = 1
+description = "Fallback title cap and default hashtags for the YouTube copy."
+date = "2026-12-08"
+
+title_max = 100
+title_fallback = "8-bit music"
+min_hashtags = 6
+max_hashtags = 8
+default_hashtags = [
+  "#8BitMusic",
+  "#GamingMusic",
+  "#ChillMusic",
+  "#PixelArt",
+  "#RetroGaming",
+  "#NostalgicMusic",
+  "#Chiptune",
+]

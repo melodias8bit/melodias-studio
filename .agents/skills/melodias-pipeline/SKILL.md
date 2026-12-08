@@ -1,6 +1,6 @@
 ---
 name: melodias-pipeline
-description: End-to-end map of the melodias-studio generation run, covering the 11 stages, the Msg channel, review selection, deterministic retries, score-v1 targets and meta.json. Use this whenever you change stage order or add a stage, debug a failed or partial run, touch src/pipeline.rs, src/retry.rs or src/score.rs, adjust retry budgets or patches, explain why a run stopped early, or need to know which services are up at each point.
+description: End-to-end map of the melodias-studio generation run, covering the 11 stages, the Msg channel, review selection, deterministic retries, score-v3 targets and meta.json. Use this whenever you change stage order or add a stage, debug a failed or partial run, touch src/pipeline.rs, src/retry.rs or src/score.rs, adjust retry budgets or patches, explain why a run stopped early, or need to know which services are up at each point.
 ---
 
 # Melodias pipeline
@@ -51,17 +51,17 @@ list from `STAGES.len()`, so do not hardcode the count outside the test assertio
 
 | # | Stage | What happens |
 | --- | --- | --- |
-| 1 | Image prompt | Starts `llm_start_cmd`, waits for llama-server, asks for the thumbnail prompt, asks for the YouTube title, intro and hashtags in the same loaded session, keeps `image_negative_prompt` as the negative side |
+| 1 | Image prompt | Starts `llm_start_cmd`, waits for llama-server, asks for the thumbnail prompt, asks for the YouTube title, intro and hashtags in the same loaded session, then runs the four Track A audio agents plus the orchestrator plus the structured Composition call (`MAX_COMPOSITION_REPAIRS = 2`, template fallback), keeps `image_negative_prompt` as the negative side; writes `work/composition.json` and `work/validation.json` |
 | 2 | Prepare image | Stops the LLM, starts `sd_start_cmd`, waits for sd-server |
-| 3 | Image pool | Generates `CANDIDATES` images, post-quantizes each to `IMAGE_COLORS` unique colors, scores each one, runs the image retry rounds, keeps the grown pool |
+| 3 | Image pool | Generates `CANDIDATES` images, post-quantizes each to `IMAGE_COLORS` unique colors (ImageMagick, fail-open), scores each one, runs the image retry rounds, keeps the grown pool |
 | 4 | Download | `yt-dlp` downloads the source audio into `work/` (`Skipped` without a URL) |
-| 5 | Reference | Picks a window of the source, or normalizes `AUDIO_REFERENCE` when set (`Skipped` for vibe-only) |
+| 5 | Reference | Picks a window of the source, or normalizes `AUDIO_REFERENCE` when set (`Skipped` for vibe-only source window; the compose guide still exists) |
 | 6 | Upload | Pushes the reference to the GPU host with `scp` and returns the remote path (`Skipped` for vibe-only) |
-| 7 | Audio drafts | Stops sd-server and the LLM, starts `audio_start_cmd`, waits for ACE-Step, generates short drafts, scores them, runs the audio retry round |
+| 7 | Audio drafts | Stops sd-server and the LLM, starts `audio_start_cmd`, waits for ACE-Step, renders `work/composition-guide.wav` plus per-voice stems from stage 0 and conditions drafts on `guide.or(remote)`, scores them, runs the audio retry round |
 | 8 | Review | Runs the optional judge, sends `Msg::Choose`, then blocks on `decisions.recv()` |
 | 9 | Final take | Generates the full-length track with the selected draft seed, then stops the audio server even if generation failed |
 | 10 | Master + save | Fade in/out, loudness normalization, 320 kbps MP3, copies `thumbnail.png` and `audio.mp3` into the run root |
-| 11 | Video | Renders `video.mp4`, writes `youtube.txt` and `meta.json`, and only then records history |
+| 11 | Video | Renders `video.mp4`, writes `youtube.txt`, `tags.txt` and `meta.json`, and only then records history |
 
 The audio server stays loaded from stage 7 through stage 9 so the review does not pay a reload.
 Everything else is stopped as soon as its consumer is done.
@@ -111,9 +111,11 @@ output/<slug>/
   video.mp4              renderer output, stage 11
   video-ffmpeg.mp4       previous video kept on Remotion re-render
   youtube.txt            description for the upload, written in stage 11
+  tags.txt               run hashtags comma-separated without #, shared content for youtube.tags and video.short.tags
   meta.json              written after the video, before history
   candidates/            image-NN.png and audio-NN.wav
-  work/                  source, reference, take, master, score.json, judge/, video temp
+  work/                  source, reference, take, master, score.json, judge/, video temp,
+                         plus composition.json, validation.json, composition-guide.wav and stem-*.wav
 ```
 
 `meta.json` keys that other code depends on:
@@ -122,11 +124,11 @@ output/<slug>/
 - `image.size`, `image.steps`, `image.negative_prompt`, `image.candidates[]`, `image.selected`,
   `image.file`
 - `audio.model`, `audio.prompt`, `audio.negative_prompt`, `audio.draft`, `audio.final`,
-  `audio.master`, `audio.reference`, `audio.file`. `audio.reference` is the remote path, or
-  `"none"` for a vibe-only run; `source_url` is JSON null in that case.
+  `audio.master`, `audio.reference`, `audio.agents`, `audio.composition`, `audio.file`. `audio.reference` is the effective reference (`guide.or(remote)`), not `"none"` for vibe-only; the guide exists in every run. `audio.agents` holds the four agent texts, `audio.composition` the 16-bar Composition mode, file and validation summary; `source_url` is JSON null when no source was downloaded.
 - `video.file`, `video.size`, `video.renderer`, `video.particles`, `video.preset`
   (`id`, `particles`, `zoom`, `waveform`, `reason`)
-- `youtube.title`, `youtube.description`, `youtube.hashtags`, `youtube.file`
+- `youtube.title`, `youtube.description`, `youtube.hashtags`, `youtube.file`, `youtube.tags`
+  (run `tags.txt`); `video.short.tags` points at the same content rewritten by `melodias short`
 - `retry.rounds`, `retry.image_rounds`, `retry.audio_rounds`, `retry.stop`,
   `retry.patches[]`
 - `judge`

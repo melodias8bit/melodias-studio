@@ -96,6 +96,34 @@ fn shorts_config_parses_with_sane_defaults() {
 }
 
 #[test]
+fn versioned_data_files_cover_copy_and_gates() {
+    assert_eq!(image_compositions().len(), 4);
+    assert!(image_compositions().contains(&"one anime character in a scene"));
+    assert_eq!(
+        audio_sections(),
+        &[
+            "TEMPO AND RHYTHM",
+            "LEAD",
+            "RHYTHM SECTION",
+            "LAYERS",
+            "HARMONY",
+            "ARRANGEMENT",
+            "PRODUCTION",
+            "STRUCTURE"
+        ]
+    );
+    let eyes = eye_replacements();
+    assert!(eyes.len() >= 11);
+    assert!(eyes.contains(&("glowing red eyes", "soft green eyes")));
+    let youtube = youtube_defaults();
+    assert_eq!(youtube.title_max, 100);
+    assert_eq!(youtube.title_fallback, "8-bit music");
+    assert_eq!(youtube.min_hashtags, 6);
+    assert_eq!(youtube.max_hashtags, 8);
+    assert!(youtube.default_hashtags.contains(&"#8BitMusic".to_string()));
+}
+
+#[test]
 fn versions_cover_every_family() {
     let versions = prompt_versions_json();
     let map = versions.as_object().unwrap();

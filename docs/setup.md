@@ -3,7 +3,7 @@
 ## Requirements
 
 - Rust 1.90+ (`rustup default stable`) to build from source.
-- `ffmpeg` and `ffprobe` on `PATH`. `yt-dlp` is only needed for a reference URL: it pulls the timbre reference, and a vibe-only run (`melodias '<vibe>' --no-reference`) skips the download. The thumbnail and the track are generated from scratch.
+- `ffmpeg` and `ffprobe` on `PATH`, plus ImageMagick (`magick` or `convert`) for the thumbnail post-quantize to `IMAGE_COLORS` (fail-open: without it the run keeps the full-color render with a warning). `yt-dlp` is only needed for a reference URL: it pulls the timbre reference, and a vibe-only run (`melodias '<vibe>' --no-reference`) skips the download. The thumbnail and the track are generated from scratch.
 - Three local HTTP services for the prompt, the image and the music, with their default ports in [Local services](#local-services).
 - `ssh` and `scp` only for lifecycle commands on another host, or for a reference uploaded to another host. A local vibe-only run needs neither.
 - Node 24+ and pnpm only for the produced Remotion video.
@@ -16,7 +16,7 @@ Three HTTP services do the model work. These are the default ports:
 
 | Service | Default port | Used for |
 | --- | --- | --- |
-| `llama-server` (llama.cpp) | `8080` | Chat completions for the thumbnail prompt and the YouTube copy; any OpenAI-compatible endpoint works. |
+| `llama-server` (llama.cpp) | `8080` | Chat completions for the thumbnail prompt, the YouTube copy, the four audio agents plus orchestrator, and the structured Composition call; any OpenAI-compatible endpoint works. |
 | `sd-server` (stable-diffusion.cpp) | `1234` | Image generation through the OpenAI images API. |
 | `audiocpp_server` (audio.cpp) | `8090` | Music generation with the ACE-Step family through `/v1/tasks/run`. |
 

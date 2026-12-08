@@ -25,7 +25,7 @@ create table if not exists runs (
   started_at text not null,
   slug text not null,
   vibe text not null,
-  rubric text not null default 'score-v1',
+  rubric text not null default 'score-v3',
   technical real,
   editorial real,
   total real,

@@ -16,7 +16,7 @@ use crate::{prompts, score::Finding};
 pub const IMAGE_ROUNDS: u32 = 2;
 pub const AUDIO_ROUNDS: u32 = 1;
 
-/// A finding worth fewer points is `low` in `score-v1` and never triggers a
+/// A finding worth fewer points is `low` in `score-v3` and never triggers a
 /// round. The RFC says "high", but the audio metrics top out at 8 points, so a
 /// strict high filter would leave every audio patch unreachable.
 pub const MIN_LOSS: f64 = 4.0;

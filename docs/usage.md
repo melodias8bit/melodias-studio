@@ -29,7 +29,7 @@ Passing the reference URL and the vibe as arguments runs the same pipeline witho
 MELODIAS_LOG=output/run.log melodias 'https://www.youtube.com/watch?v=...' 'epic 8-bit orchestral finale'
 ```
 
-A vibe on its own is a vibe-only run. Stages 4 to 6 (Download, Reference, Upload) report `skipped`, ACE-Step receives the same prompt and arrangement without `reference_audio`, and `meta.json` stores `"source_url": null` and `"audio": {"reference": "none"}`:
+A vibe on its own is a vibe-only run. Stages 4 to 6 (Download, Reference, Upload) report `skipped` for the source window, but stage 0 still composes a validated symbolic loop and stage 6 renders it to `work/composition-guide.wav`; the ACE-Step drafts condition on that guide instead of running without `reference_audio`. `meta.json` stores `"source_url": null`, `audio.reference` holds the effective reference (the guide path when no remote reference exists), and `audio.composition` holds the mode, file and validation summary:
 
 ```bash
 melodias 'epic 8-bit orchestral finale'
@@ -38,7 +38,7 @@ melodias 'epic 8-bit orchestral finale' --no-reference
 
 `--no-reference` makes the intent explicit and overrides a configured `AUDIO_REFERENCE`. Combining it with a URL is a usage error, and a single argument that looks like a URL (`https://`, any scheme, `www.`, `youtu.be/` or `youtube.com/`) is rejected instead of being used as a vibe. The first of two arguments must also look like a URL, so `melodias epic finale` without quotes is rejected with a hint to quote the multi-word vibe.
 
-Without the flag, a URL runs the download path only when `AUDIO_REFERENCE` is empty. When both are set, `AUDIO_REFERENCE` wins, the log warns that the URL was ignored, and `meta.json` records `"source_url": null` because no source was downloaded.
+Without the flag, a URL runs the download path only when `AUDIO_REFERENCE` is empty. When both are set, `AUDIO_REFERENCE` wins, the log warns that the URL was ignored, and `meta.json` records `"source_url": null` because no source was downloaded. In every mode the composition guide wins over the remote reference (`guide.or(remote)` in `src/pipeline.rs`): the symbolic score owns the composition, the remote window only conditions timbre.
 
 A subcommand word can also be a vibe. Prefix the run with `--headless`, or put `--` before the vibe, so `melodias score` stays the scoring command while `melodias --headless score` generates a track from the vibe `score`. The same `--` lets a vibe start with a dash: `melodias -- '-epic drone'`.
 
@@ -78,7 +78,7 @@ The caption reuses the stored YouTube title, one context line from the vibe and 
 
 Every finished run leaves `youtube.txt` next to the video. It is the full description, ready to paste into the upload form, and ends with the hashtags on the last line. Next to it, `tags.txt` holds the same hashtags comma-separated and without `#`, ready for the tags field. The title is stored in `meta.json` under `youtube.title` (plus the tags path under `youtube.tags`) and printed in the run log when the file is written.
 
-The pipeline asks llama-server for the title, the two opening paragraphs and 6 to 8 hashtags while it is already loaded for the thumbnail prompt, so the copy costs no extra model load. If the answer is missing or not valid JSON, the run keeps a static template and uses the vibe as the title instead of failing. The fixed project block and the `#8BitMusic` family of tags live in `src/youtube.rs`; edit that file to change the channel copy for every future run. The three tool lines take their model labels from `IMAGE_MODEL`, `AUDIO_MODEL` and `CREATIVE_MODEL`.
+The pipeline asks llama-server for the title, the two opening paragraphs and 6 to 8 hashtags while it is already loaded for the thumbnail prompt, so the copy costs no extra model load. If the answer is missing or not valid JSON, the run keeps a static template and uses the vibe as the title instead of failing. The fixed project block and the `#8BitMusic` family of tags live in `src/prompts/channel_about.md`, `src/prompts/youtube_system.md`, `src/prompts/youtube_user.md` and `src/prompts/shorts.toml`; `src/youtube.rs` only renders them, so edit the prompt files to change the channel copy for every future run. The three tool lines take their model labels from `IMAGE_MODEL`, `AUDIO_MODEL` and `CREATIVE_MODEL`.
 
 A finished run can get the copy without the GPU. The command reads `meta.json`, writes `youtube.txt` and updates `meta.youtube` with the static template built from the vibe. It keeps the `youtube.txt` or the copy already stored in `meta.json`, so it does not replace an LLM-written or hand-edited description; `--force` rebuilds the template:
 
@@ -142,7 +142,7 @@ The text check uses `tesseract`. Without it, `IMG_TEXT` is skipped and the image
 
 ### Symbolic compose
 
-`melodias compose` renders a validated symbolic loop with the CPU synth, no GPU and no network beyond the optional LLM call. It writes `composition.json` (the typed score), `composition.mid`, `audio.wav`, `work/validation.json` and `meta.json`, then masters through the channel loudnorm chain when ffmpeg answers:
+`melodias compose` renders a validated symbolic loop with the CPU synth, no GPU and no network beyond the optional LLM call. It writes `composition.json` (the typed score), `composition.mid`, `audio.wav`, `master.wav` when ffmpeg answers, `work/validation.json` and `meta.json`, then masters through the channel loudnorm chain when ffmpeg answers:
 
 ```bash
 melodias compose "haunted music box waltz" --bars 16
@@ -151,7 +151,7 @@ melodias compose --from work/composition.json --out output/fixed-take
 make compose PROMPT="haunted music box waltz" BARS=16
 ```
 
-Three modes: `--from` renders a hand-written file as is; a prompt with a reachable llama-server runs the Track A agents plus one structured call that must validate (at most two repairs, then the command fails with the findings); a prompt without a model falls back to the deterministic template (minor 3/4 waltz for calm vibes, driving minor 4/4 otherwise). Every mode validates before rendering, so a file that breaks a theory rule never reaches the synth.
+Three modes: `--from` renders a hand-written file as is (it still validates before rendering); a prompt with a reachable llama-server runs the Track A agents plus one structured call with at most two repairs (`MAX_COMPOSITION_REPAIRS`), falling back to the deterministic template when the model answers nothing valid; a prompt without a model falls back to the deterministic template directly (minor 3/4 waltz for calm vibes, driving minor 4/4 otherwise). `--bars` is clamped to 8..32 (`MIN_TEMPLATE_BARS`/`MAX_TEMPLATE_BARS`); the pipeline always builds 16 bars. Every mode validates before rendering, so a file that breaks a theory rule never reaches the synth.
 
 ### Retry loop
 
@@ -259,7 +259,13 @@ It keeps the old file as `thumbnail-old.png`, appends the new image to `candidat
 | `make install` / `make uninstall` | Installs or removes `~/.local/bin/melodias` |
 | `make generate VIBE='...' [URL='...']` | Runs headless and writes `output/run-<timestamp>.log` |
 | `make image DIR=output/<slug>` | Regenerates the thumbnail of a finished run |
+| `make score DIR=output/<slug>` | Scores a finished run, no GPU |
+| `make judge DIR=output/<slug>` | Reviews a finished run with the judge |
 | `make youtube DIR=output/<slug>` | Writes the YouTube copy of a finished run, no GPU |
+| `make compose PROMPT="..." [BARS=16]` | Renders a validated symbolic loop, no GPU |
+| `make export CSV=... OUT=...` | Renders the static history overview |
+| `make backfill [ARGS=--replace]` | Scores the runs in `output/` into the history DB |
+| `make refs ARGS="..."` | Fills the reference library |
 | `make render DIR=output/<slug>` | Produces the Remotion video |
 | `make video DIR=output/<slug>` | Assembles the fast ffmpeg video |
 | `make short DIR=output/<slug>` | Cuts the 9:16 vertical with captions |
@@ -276,16 +282,15 @@ It keeps the old file as `thumbnail-old.png`, appends the new image to `candidat
 output/<slug>/
 ├── audio.mp3      # 3 min song, 320 kbps, -15 LUFS
 ├── thumbnail.png  # the chosen 1280x720 candidate
-├── meta.json      # candidates, seeds, prompts, selection, YouTube copy and source URL (null when no source was downloaded)
+├── meta.json      # candidates, seeds, prompts, audio.agents, audio.composition, selection, YouTube copy and source URL (null when no source was downloaded)
 ├── youtube.txt    # description ready to paste into the upload form
-├── tags.txt       # same hashtags, comma-separated without #, for the tags field
+├── tags.txt       # run hashtags, comma-separated without #, for the tags field (same content `melodias short` rewrites after the cut; see `youtube.tags` vs `video.short.tags`)
 ├── candidates/    # N image candidates and N audio drafts
 ├── video.mp4      # 1920x1080, image + particles + waveform
 ├── video-ffmpeg.mp4  # only when Remotion rendered over the fast version
 ├── short.mp4      # 1080x1920 vertical cut for TikTok and Shorts
 ├── short.txt      # paste-ready English captions per platform
-├── tags.txt       # same short tags, comma-separated without #
-└── work/          # source, reference and final take (source and reference only with a URL or AUDIO_REFERENCE)
+└── work/          # source, reference, take, master, score.json, judge/, video temp, plus composition.json, validation.json, composition-guide.wav and stem-lead/bass/drums.wav when the composed loop rendered (source and reference only with a URL or AUDIO_REFERENCE; the guide exists in every run)
 ```
 
 The folder is derived from the vibe, so a referenced run and a vibe-only run with the same vibe share `output/<slug>/`. When `meta.json` is already there, the log warns that the new run replaces its files.

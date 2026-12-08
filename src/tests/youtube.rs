@@ -69,11 +69,12 @@ fn builds_the_shared_user_prompt() {
 
 #[test]
 fn falls_back_to_the_vibe_and_default_tags() {
+    use crate::prompts::youtube_defaults;
     let meta = compose("epic orchestral battle", None, &Models::default());
     assert_eq!(meta.title, "epic orchestral battle · 8-bit chiptune");
     assert!(meta.description.contains("epic orchestral battle"));
     assert!(meta.description.contains("#8BitMusic"));
-    assert!(meta.hashtags.len() >= MIN_HASHTAGS);
+    assert!(meta.hashtags.len() >= youtube_defaults().min_hashtags);
 }
 
 #[test]
@@ -86,6 +87,7 @@ fn keeps_the_medium_out_of_the_fallback_title() {
 
 #[test]
 fn cleans_titles_and_hashtags() {
+    use crate::prompts::youtube_defaults;
     let draft = Draft {
         title: "\"  a   title  \"".to_string(),
         intro: "Intro.".to_string(),
@@ -99,13 +101,14 @@ fn cleans_titles_and_hashtags() {
     assert_eq!(meta.title, "a title");
     assert_eq!(meta.hashtags[0], "#8bitmusic");
     assert_eq!(meta.hashtags[1], "#pixelart");
-    assert_eq!(meta.hashtags.len(), MIN_HASHTAGS);
+    assert_eq!(meta.hashtags.len(), youtube_defaults().min_hashtags);
     assert!(!meta.hashtags.iter().any(|tag| tag == "#8BitMusic"));
 }
 
 #[test]
 fn titles_stop_at_the_youtube_limit() {
-    let long = "a".repeat(TITLE_MAX + 20);
+    use crate::prompts::youtube_defaults;
+    let long = "a".repeat(youtube_defaults().title_max + 20);
     let meta = compose(
         "vibe",
         Some(&Draft {
@@ -114,7 +117,7 @@ fn titles_stop_at_the_youtube_limit() {
         }),
         &Models::default(),
     );
-    assert_eq!(meta.title.chars().count(), TITLE_MAX);
+    assert_eq!(meta.title.chars().count(), youtube_defaults().title_max);
 }
 
 #[test]

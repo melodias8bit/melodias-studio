@@ -1,0 +1,18 @@
+# Section headers of the Track A arrangement, in order. The skeleton is fixed;
+# the LLM writes the content of each section from the vibe. The same list
+# gates valid_audio_arrangement and is quoted in audio_agent_orchestrator.md,
+# so changing it means changing both plus the orchestrator test.
+version = 1
+description = "Fixed 8-section skeleton of the Track A arrangement."
+date = "2026-12-08"
+
+sections = [
+  "TEMPO AND RHYTHM",
+  "LEAD",
+  "RHYTHM SECTION",
+  "LAYERS",
+  "HARMONY",
+  "ARRANGEMENT",
+  "PRODUCTION",
+  "STRUCTURE",
+]

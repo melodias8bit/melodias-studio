@@ -206,11 +206,26 @@ fn an_explicit_composition_is_sent_verbatim() {
 
 #[test]
 fn auto_composition_draws_from_the_known_options() {
+    use crate::prompts::image_compositions;
     for configured in ["auto", "AUTO", "", "   "] {
         let picked = image_composition_value(configured);
         assert!(
-            IMAGE_COMPOSITIONS.contains(&picked.as_str()),
+            image_compositions().contains(&picked.as_str()),
             "unexpected composition for {configured:?}: {picked:?}"
+        );
+    }
+}
+
+#[test]
+fn sections_match_the_orchestrator_contract() {
+    use crate::prompts::{audio_agent_orchestrator, audio_sections};
+    let system = audio_agent_orchestrator("8-bit chiptune", "epic finale");
+    for section in audio_sections() {
+        assert!(
+            system
+                .to_ascii_uppercase()
+                .contains(&section.to_ascii_uppercase()),
+            "orchestrator prompt lost section {section}"
         );
     }
 }
