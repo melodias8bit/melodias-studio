@@ -1,6 +1,8 @@
 # 0002 · Deterministic scoring and feedback loop
 
-Status: accepted. Phases 1 to 3 are implemented, plus a first dashboard. The five editorial axes and their weights are implemented and charted (latest judged run on the overview, per-run bars in the run detail). The rubric is `score-v3` since `AUD_VARIETY` joined the audio side.
+Status: implemented.
+
+> Update 2026-12-08: phases 1 to 4 are implemented, including the static CSV export (#19, `src/export.rs`). The five editorial axes and their weights are implemented and charted. The rubric is `score-v3` since `AUD_VARIETY` joined the audio side.
 
 Date: 2026-11-20
 
@@ -351,7 +353,7 @@ The editorial score is the weak part and the RFC does not hide it:
 1. **Metrics and `melodias score`.** Done: `src/score.rs`, pure functions over pixel buffers plus parsers for `ffmpeg` output, `melodias score <dir>` and `work/score.json`, findings in the report. Every candidate and the final pair are scored; drafts skip the master-only metrics. No database, no loop.
 2. **History in every run.** Done: `rusqlite` with the bundled feature, one write at the end of a run, `melodias history` reads. `MELODIAS_DB` and the default path. Findings of the final pair are stored at run level (`candidate_id` null); the pool candidates keep their full score in `candidates.score_json`. `melodias backfill` covers the runs made before it existed.
 3. **Retry loop.** Done: `src/retry.rs` holds the patch table, the finding picker and the prompt application; the pipeline runs the image rounds in the image stage and the audio round in the drafts stage, records every patch in `patches`, and stores `accepted_by_limit` with a reason. The judge prompt receives the deterministic findings and asks for `must_fix` codes. The editorial axes and weights remain open.
-4. **Dashboard.** Done (first version): `melodias dashboard` serves a local read-only page over the database with the score per run and the cost per finding. It is a Rust server plus static files in `dashboard/`, polls once a minute and needs no build step. The editorial axes are charted per run and for the latest judged run on the overview. A static export over the CSV is still open.
+4. **Dashboard.** Done (first version): `melodias dashboard` serves a local read-only page over the database with the score per run and the cost per finding. It is a Rust server plus static files in `dashboard/`, polls once a minute and needs no build step. The editorial axes are charted per run and for the latest judged run on the overview. The static CSV export is done (`melodias export`, `src/export.rs`).
 
 ## Tests
 

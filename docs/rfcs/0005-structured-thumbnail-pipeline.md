@@ -1,6 +1,8 @@
 # 0005 · Structured thumbnail pipeline: design knowledge over a single-pass prompt
 
-Status: proposed (research). This document is a decision document, not an implementation. It evaluates the options for issue #60 and recommends a Phase 1 vertical slice.
+Status: proposed.
+
+> Note: this document is a decision document, not an implementation. It evaluates the options for issue #60 and recommends a Phase 1 vertical slice.
 
 Date: 2026-11-29
 

@@ -1,6 +1,8 @@
 # 0003 · NES chiptune composer and cover agent
 
-Status: proposed. The cover half exists as an experimental `melodias chip` command; the composer, the evaluator loop and the knowledge base do not.
+Status: rejected.
+
+> Update 2026-12-08: do not implement from this document. The cover half died with `melodias chip` and `src/chip/` in #91 (Demucs, Basic Pitch and the FamiStudio path are gone, and issues #21 and #22 were closed). The compose half was realized differently under 0004 Track B (#95, #96): typed `Composition` JSON, theory validator, bounded repairs, CPU synth render and report, with no FamiStudio and no NES hardware profile. The NES 2A03 constraints as a validator backend for `src/compose/` remain the only open thread; if that ever returns it deserves a new RFC, not a revival of this one.
 
 Date: 2026-11-21
 
