@@ -685,6 +685,27 @@ fn the_synth_is_deterministic() {
     assert_eq!(first, second);
 }
 
+#[test]
+fn stems_match_the_mix_clock_and_mute_missing_voices() {
+    let comp = builder::template_for("quiet moss garden", 8);
+    let mix = render::render_pcm(&comp, render::SAMPLE_RATE);
+    for voice in [Track::Lead, Track::Bass, Track::Drums] {
+        let stem = render::render_stem(&comp, voice, render::SAMPLE_RATE);
+        assert_eq!(stem.len(), mix.len());
+        assert!(stem.iter().any(|sample| *sample != 0));
+    }
+    // The intro carries lead only: bass and drums stay silent on its bars.
+    let per_bar = comp.meter.ticks_per_bar().unwrap() as f64;
+    let bar_frames =
+        (per_bar / 480.0 * 60.0 / comp.tempo_bpm as f64 * render::SAMPLE_RATE as f64) as usize;
+    let bass = render::render_stem(&comp, Track::Bass, render::SAMPLE_RATE);
+    assert!(bass[..2 * bar_frames].iter().all(|sample| *sample == 0));
+    let drums = render::render_stem(&comp, Track::Drums, render::SAMPLE_RATE);
+    assert!(drums[..2 * bar_frames].iter().all(|sample| *sample == 0));
+    let lead = render::render_stem(&comp, Track::Lead, render::SAMPLE_RATE);
+    assert!(lead[..2 * bar_frames].iter().any(|sample| *sample != 0));
+}
+
 // ---------------------------------------------------------------------------
 // Report and prompts
 // ---------------------------------------------------------------------------

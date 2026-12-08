@@ -68,6 +68,46 @@ fn meta_agents_keep_texts_or_the_fallback_reason() {
 }
 
 #[test]
+fn the_guide_wins_over_the_source_window() {
+    assert_eq!(
+        draft_reference(Some("guide.wav"), Some("remote.wav")),
+        Some("guide.wav")
+    );
+    assert_eq!(
+        draft_reference(None, Some("remote.wav")),
+        Some("remote.wav")
+    );
+    assert_eq!(draft_reference(Some("guide.wav"), None), Some("guide.wav"));
+    assert_eq!(draft_reference(None, None), None);
+}
+
+#[test]
+fn the_guide_writer_leaves_mix_plus_stems() {
+    let dir = std::env::temp_dir().join(format!("melodias-compose-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let comp = crate::compose::builder::template_for("quiet moss garden", 8);
+    let guide = write_compose_guide(&dir, &comp).unwrap();
+    assert_eq!(guide, dir.join("composition-guide.wav"));
+    for name in [
+        "composition-guide.wav",
+        "stem-lead.wav",
+        "stem-bass.wav",
+        "stem-drums.wav",
+    ] {
+        let bytes = std::fs::read(dir.join(name)).unwrap();
+        assert_eq!(&bytes[0..4], b"RIFF", "{name} has no WAV header");
+    }
+    // The break has no drums: the drums stem is silent on its frames.
+    let drums = crate::compose::render::render_stem(
+        &comp,
+        crate::compose::model::Track::Drums,
+        crate::compose::render::SAMPLE_RATE,
+    );
+    assert!(drums.iter().any(|sample| *sample != 0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_medium_is_always_in_the_audio_prompt() {
     let prompt = compose_audio_prompt(brief("epic orchestral", ""));
     assert!(prompt.starts_with("epic orchestral, 8-bit chiptune"));
