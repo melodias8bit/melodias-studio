@@ -95,7 +95,7 @@ make short DIR=output/<slug> ARGS="--sec 32 --start 103 --focus 0.31"
 
 Use `--focus left|center|right` (0.25, 0.5, 0.75) or a 0.0-1.0 float when the character sits off-center; the crop and the slow zoom both track that point. The default is `center`.
 
-It writes `short.mp4` plus `work/short-audio.mp3` and records `video.short` with `start_sec` in `meta.json`. It also writes `short.txt` with paste-ready English captions: TikTok and YouTube Shorts sections by default, or a single section with `--platform tiktok|shorts|reels`. The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is.
+It writes `short.mp4` plus `work/short-audio.mp3` and records `video.short` with `start_sec` and `focus` in `meta.json`. It also writes `short.txt` with paste-ready English captions: TikTok and YouTube Shorts sections by default, or a single section with `--platform tiktok|shorts|reels`. The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is. It also writes `tags.txt` with the run hashtags comma-separated and without `#`, ready for the YouTube tags field.
 
 The 1080p overlay clips in `video/public/overlays/` are no longer used by the composition (the still itself pans and zooms); they stay on disk because the site build copies `birds.mp4` from there. The 4K masters in `assets/videos/` are local only and ignored by git.
 
