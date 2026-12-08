@@ -37,6 +37,12 @@
 # or a MIDI-driven chip bounce. Replaces a window of the source video.
 # audio_reference = "/path/to/loop.wav"
 # image_style = "8-bit pixel art"
+# Unique colors per thumbnail candidate after the ImageMagick
+# post-quantize; 0 disables the step and keeps the full-color render.
+# image_colors = 256
+# Cast framing for the thumbnail prompt. `auto` picks one option at random
+# per run (single, duo, group or landscape); any other text is sent verbatim.
+# image_composition = "auto"
 # Model labels for the YouTube description (tool + model), not request fields.
 # image_model = "MOSS-Image-SFT-UD-Q4_K_XL"
 # creative_model = "Qwen3-4B-Instruct-2507"

@@ -48,7 +48,7 @@ The path is relative to the file that declares it. A file inside a subdirectory 
 mod tests;
 ```
 
-`src/chip/` and `src/refs/` use that form. `src/main.rs` owns `src/tests/main.rs`, which tests
+`src/refs/` uses that form. `src/main.rs` owns `src/tests/main.rs`, which tests
 the headless reporter and the `1/11` stage labels.
 
 To add a module test:
@@ -112,7 +112,7 @@ behind, so remove all three.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `file not found for module tests` | wrong `#[path]` | make it relative to the owner file; add `../` inside `src/refs/` or `src/chip/` |
+| `file not found for module tests` | wrong `#[path]` | make it relative to the owner file; add `../` inside `src/refs/` |
 | test passes alone, fails in the suite | shared temp path or real env/config | include the process id and the test name, avoid `Config::from_env()` |
 | `database is locked` | connection or WAL files not closed | drop the connection and remove the `-wal`/`-shm` siblings |
 | a stage-label test fails after adding a stage | hardcoded `1/11` | update `src/tests/main.rs` and `STAGES` together |

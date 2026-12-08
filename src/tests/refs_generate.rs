@@ -11,7 +11,10 @@ fn prompts_use_the_concept_scene_and_style() {
 
 #[test]
 fn unknown_concepts_get_a_generic_scene() {
-    assert_eq!(scene("lighthouse"), "a lighthouse scene");
+    assert_eq!(
+        crate::prompts::ref_scene("lighthouse"),
+        "a lighthouse scene"
+    );
 }
 
 #[test]

@@ -1,4 +1,5 @@
-//! The deterministic retry table from RFC 0002, phase 3.
+//! The deterministic retry table from RFC 0002, phase 3, versioned in
+//! `src/prompts/retry_patches.toml`.
 //!
 //! It is fixed data, not a model: a finding code selects the text that is
 //! appended to the prompt before the next round. The caller owns the rounds,
@@ -8,7 +9,7 @@ use std::collections::BTreeSet;
 
 use serde::Serialize;
 
-use crate::score::Finding;
+use crate::{prompts, score::Finding};
 
 /// The image side allows two rounds, the audio side only one. The pipeline
 /// still caps both with `SCORE_ROUNDS`.
@@ -30,65 +31,12 @@ pub struct Patch {
     pub negative: &'static str,
 }
 
-pub const PATCHES: &[Patch] = &[
-    Patch {
-        key: "IMG_PALETTE",
-        codes: &["IMG_PALETTE"],
-        positive: "limited palette, posterized, flat shading, 32 colors, pixel art",
-        negative: "",
-    },
-    Patch {
-        key: "IMG_CONTRAST",
-        codes: &["IMG_CONTRAST"],
-        positive: "high contrast, clear silhouette, bright rim light",
-        negative: "",
-    },
-    Patch {
-        key: "IMG_GLOW",
-        codes: &["IMG_GLOW"],
-        positive: "natural eyes, visible iris and pupil",
-        negative: "glowing eyes, neon glow",
-    },
-    Patch {
-        key: "IMG_TEXT",
-        codes: &["IMG_TEXT"],
-        positive: "",
-        negative: "text, letters, watermark, signature, logo",
-    },
-    Patch {
-        key: "AUD_TIMBRE",
-        codes: &["AUD_HIGHS", "AUD_CENTROID"],
-        positive: "8-bit chiptune, square and triangle waves, bitcrushed",
-        negative: "",
-    },
-    Patch {
-        key: "AUD_BUILD",
-        codes: &["AUD_BUILD"],
-        positive: "soft intro that builds, layered arrangement, resolved outro",
-        negative: "",
-    },
-    Patch {
-        key: "AUD_SILENCE",
-        codes: &["AUD_SILENCE"],
-        positive: "continuous arrangement, no long silence",
-        negative: "",
-    },
-    Patch {
-        key: "AUD_REPEAT",
-        codes: &["AUD_REPEAT"],
-        positive: "varied arrangement with evolving motifs, call and response, new element every 8 bars, no section repeats unchanged",
-        negative: "",
-    },
-    Patch {
-        key: "AUD_VARIETY",
-        codes: &["AUD_VARIETY"],
-        positive: "many distinct sections, new motifs every few bars, contrasting B section before any loop returns",
-        negative: "",
-    },
-];
-
+/// Retry table lives in `src/prompts/retry_patches.toml` and is parsed once.
+/// `Patch` keeps `&'static` refs so every caller signature stays the same.
 pub fn patch_for(code: &str) -> Option<&'static Patch> {
-    PATCHES.iter().find(|patch| patch.codes.contains(&code))
+    prompts::retry_patches()
+        .iter()
+        .find(|patch| patch.codes.contains(&code))
 }
 
 /// Picks the worst actionable finding: medium or high, with a patch entry, not

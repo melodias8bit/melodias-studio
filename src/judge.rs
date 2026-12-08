@@ -9,13 +9,16 @@ use serde_json::{Value, json};
 use crate::config::Config;
 use crate::media;
 use crate::pipeline::Candidate;
+use crate::prompts;
 
 const OPENROUTER_ENDPOINT: &str = "https://openrouter.ai/api/v1/chat/completions";
 const OPENCODE_BASE: &str = "https://opencode.ai/inference/go/google/v1beta";
 
-const SYSTEM: &str = "You are the reviewer for an 8-bit YouTube channel. The channel publishes \
-original instrumental chiptune and pixel-art thumbnails. Judge only inside that brief. Return \
-JSON only, with no prose and no code fences.";
+/// Reviewer scope shared by both judge backends. Text lives in
+/// `src/prompts/judge_system.md`.
+fn system() -> String {
+    prompts::judge_system()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MustFix {
@@ -211,19 +214,7 @@ pub fn decide(cfg: &Config, request: Request<'_>) -> Result<Verdict> {
                 openrouter_content(&evidence, vibe, findings),
             )?;
             let measured = findings_section(findings);
-            let judge_prompt = format!(
-                "Brief: {vibe}\n\n\
-                 A perception model saw the images and heard the clips. Its report:\n{omni}\n\n\
-                 You are the final judge. Choose the image and the audio that make the best pair \
-                 for the channel, balancing quality and mood coherence.{measured}\n\n\
-                 Also score the best pair on five axes, 0 to 100 each: style, composition, \
-                 eyes, retro, coherence.\n\n\
-                 Return exactly this JSON:\n\
-                 {{\"verdict\":\"approve\",\"image\":1,\"audio\":1,\"score\":0,\
-                 \"axes\":{{\"style\":0,\"composition\":0,\"eyes\":0,\"retro\":0,\"coherence\":0}},\
-                 \"must_fix\":[{{\"code\":\"eyes\",\"target\":\"image 1\",\"reason\":\"\"}}],\
-                 \"nice_to_have\":[],\"reason\":\"\"}}"
-            );
+            let judge_prompt = prompts::judge_reasoner(vibe, &omni.to_string(), &measured);
             let judge = chat(cfg, &cfg.judge_reasoner_model, vec![text(judge_prompt)])
                 .unwrap_or(Value::Null);
             (omni, judge, Value::Null)
@@ -364,34 +355,7 @@ fn evidence(
 }
 
 fn brief(vibe: &str, images: usize, audios: usize, findings: Option<&str>) -> String {
-    let measured = findings_section(findings);
-    format!(
-        "Brief: {vibe}\n\n\
-         The channel publishes original 8-bit instrumental music and pixel-art thumbnails. \
-         The candidates must be instrumental, 8-bit, 16:9, with no text or watermark. \
-         You will receive {images} images and {audios} audio clips, labeled in order. \
-         Score every image from 0 to 100 for adherence to the brief and channel style: \
-         composition, palette, readability at thumbnail size, natural eyes, no text. \
-         Score every audio clip from 0 to 100 for instrumental quality, energy, intro and \
-         outro, no vocals. \
-         Score the mood coherence of every image/audio pair from 0 to 100.\
-         {measured}\n\n\
-         Then score the chosen best pair on five axes, 0 to 100 each: style (channel \
-         palette and mood adherence), composition (readability, subject, framing), eyes \
-         (natural eyes, no glow or deformity), retro (true pixel-art and chiptune \
-         character, not generic anime or orchestral), coherence (image and audio feel \
-         like the same piece).\n\
-         must_fix is only for what the numbers cannot see. Use code one of eyes, composition, \
-         style, retro, coherence or other, and target image N, audio N or pair. \
-         Return exactly this JSON shape:\n\
-         {{\"images\":[{{\"index\":1,\"score\":0,\"reason\":\"\"}}],\
-         \"audios\":[{{\"index\":1,\"score\":0,\"reason\":\"\"}}],\
-         \"pairs\":[{{\"image\":1,\"audio\":1,\"coherence\":0,\"reason\":\"\"}}],\
-         \"best\":{{\"image\":1,\"audio\":1,\"score\":0}},\
-         \"axes\":{{\"style\":0,\"composition\":0,\"eyes\":0,\"retro\":0,\"coherence\":0}},\
-         \"must_fix\":[{{\"code\":\"eyes\",\"target\":\"image 1\",\"reason\":\"\"}}],\
-         \"reason\":\"\"}}"
-    )
+    prompts::judge_review(vibe, images, audios, &findings_section(findings))
 }
 
 fn openrouter_content(parts: &[Part], vibe: &str, findings: Option<&str>) -> Vec<Value> {
@@ -535,7 +499,7 @@ fn generate(
     vibe: &str,
     findings: Option<&str>,
 ) -> Result<(Value, Value)> {
-    let parsed = opencode_request(cfg, SYSTEM, gemini_parts(parts, vibe, findings))?;
+    let parsed = opencode_request(cfg, &system(), gemini_parts(parts, vibe, findings))?;
     let usage = parsed.get("usageMetadata").cloned().unwrap_or(Value::Null);
     Ok((extract_json(&answer_text(&parsed)?)?, usage))
 }
@@ -617,7 +581,7 @@ fn chat(cfg: &Config, model: &str, content: Vec<Value>) -> Result<Value> {
         "temperature": 0.1,
         "max_tokens": 2000,
         "messages": [
-            { "role": "system", "content": SYSTEM },
+            { "role": "system", "content": system() },
             { "role": "user", "content": content }
         ]
     });

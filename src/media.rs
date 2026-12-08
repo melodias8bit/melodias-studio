@@ -107,6 +107,32 @@ pub fn png_size(path: &Path) -> Result<(u32, u32)> {
     Ok((width, height))
 }
 
+/// Reduces a candidate thumbnail to `colors` unique colors in place, so the
+/// shipped pixel art matches the limited palette the score rewards. No
+/// dithering: ordered diffusion would spray thousands of blended colors and
+/// defeat the point. `0` disables the step.
+pub fn quantize_png(path: &Path, colors: u32) -> Result<()> {
+    if colors == 0 {
+        return Ok(());
+    }
+    let magick = which("magick")
+        .or_else(|| which("convert"))
+        .context("missing ImageMagick (magick) on PATH")?;
+    let status = Command::new(&magick)
+        .arg(path)
+        .args(["+dither", "-colors"])
+        .arg(colors.to_string())
+        .arg(path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .with_context(|| format!("running {} on {}", magick.display(), path.display()))?;
+    if !status.success() {
+        bail!("{} could not quantize {}", magick.display(), path.display());
+    }
+    Ok(())
+}
+
 pub fn download_audio(url: &str, dir: &Path) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
     let template = dir.join("source.%(ext)s");
@@ -784,7 +810,8 @@ pub fn extract_short_audio(audio: &Path, out: &Path, start: f64, sec: f64) -> Re
 /// dark bands top and bottom, waveform, and channel titles with a border and
 /// shadow so they read over bright stills. The overlay title is shortened to
 /// the part before " - " and wrapped to two lines so it never clips.
-/// Deterministic ffmpeg only.
+/// No video fade-in so the first frame (used as the file preview) is never
+/// black; only a fade-out plus audio fades. Deterministic ffmpeg only.
 pub fn assemble_short(
     image: &Path,
     short_audio: &Path,
@@ -848,7 +875,7 @@ pub fn assemble_short(
          [1:a]asplit=2[aout][awave];\
          [awave]showwaves=s={W}x220:mode=cline:rate=30:colors=0x56d4dd,format=rgba,colorchannelmixer=aa=0.6[wave];\
          [bg][wave]overlay=0:H-h-180:format=auto,\
-         fade=t=in:st=0:d=0.8,fade=t=out:st={fade_out_start:.3}:d=5,format=yuv420p,\
+         fade=t=out:st={fade_out_start:.3}:d=5,format=yuv420p,\
          {title_filters},\
          drawtext=fontfile={font_regular}:text='{subtitle}':fontcolor=#ffe9a8:fontsize=36:borderw=1:bordercolor=black@0.9:shadowcolor=black@0.9:shadowx=2:shadowy=2:x=(w-text_w)/2:y=330,\
          drawtext=fontfile={font_regular}:text='{footer}':fontcolor=white:fontsize=30:borderw=1:bordercolor=black@0.9:shadowcolor=black@0.9:shadowx=2:shadowy=2:x=(w-text_w)/2:y=h-120[v]"

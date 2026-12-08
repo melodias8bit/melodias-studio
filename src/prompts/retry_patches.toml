@@ -1,0 +1,62 @@
+# Deterministic retry table (RFC 0002, phase 3): finding code to appended prompt text.
+version = 1
+description = "Deterministic retry table (RFC 0002, phase 3): finding code to appended prompt text."
+date = "2026-12-08"
+
+# Deterministic retry table (RFC 0002, phase 3). Fixed data, not a model:
+# a finding code selects the text appended to the prompt before the next
+# round. `key` is the never-patch-twice identity; `codes` are the finding
+# codes that trigger it.
+[[patch]]
+key = "IMG_PALETTE"
+codes = ["IMG_PALETTE"]
+positive = "limited palette, posterized, flat shading, 32 colors, pixel art"
+negative = ""
+
+[[patch]]
+key = "IMG_CONTRAST"
+codes = ["IMG_CONTRAST"]
+positive = "high contrast, clear silhouette, bright rim light"
+negative = ""
+
+[[patch]]
+key = "IMG_GLOW"
+codes = ["IMG_GLOW"]
+positive = "natural eyes, visible iris and pupil"
+negative = "glowing eyes, neon glow"
+
+[[patch]]
+key = "IMG_TEXT"
+codes = ["IMG_TEXT"]
+positive = ""
+negative = "text, letters, watermark, signature, logo"
+
+[[patch]]
+key = "AUD_TIMBRE"
+codes = ["AUD_HIGHS", "AUD_CENTROID"]
+positive = "8-bit chiptune, square and triangle waves, bitcrushed"
+negative = ""
+
+[[patch]]
+key = "AUD_BUILD"
+codes = ["AUD_BUILD"]
+positive = "soft intro that builds, layered arrangement, resolved outro"
+negative = ""
+
+[[patch]]
+key = "AUD_SILENCE"
+codes = ["AUD_SILENCE"]
+positive = "continuous arrangement, no long silence"
+negative = ""
+
+[[patch]]
+key = "AUD_REPEAT"
+codes = ["AUD_REPEAT"]
+positive = "varied arrangement with evolving motifs, call and response, new element every 8 bars, no section repeats unchanged"
+negative = ""
+
+[[patch]]
+key = "AUD_VARIETY"
+codes = ["AUD_VARIETY"]
+positive = "many distinct sections, new motifs every few bars, contrasting B section before any loop returns"
+negative = ""

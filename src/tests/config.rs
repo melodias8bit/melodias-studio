@@ -10,6 +10,7 @@ fn reads_the_optional_fields() {
         audio_style = "lofi"
         audio_detail = "117 BPM"
         image_style = "watercolor"
+        image_composition = "two anime characters"
         image_model = "MOSS-Image"
         creative_model = "Qwen3-4B"
         image_negative_prompt = "glowing eyes"
@@ -18,6 +19,7 @@ fn reads_the_optional_fields() {
         image_references = "/mnt/refs"
         image_reference_count = 2
         image_reference_concept = "battle"
+        image_colors = 256
         candidates = 3
         score_rounds = 1
         audio_draft_sec = 60
@@ -36,6 +38,10 @@ fn reads_the_optional_fields() {
     assert_eq!(file.audio_style.as_deref(), Some("lofi"));
     assert_eq!(file.audio_detail.as_deref(), Some("117 BPM"));
     assert_eq!(file.image_style.as_deref(), Some("watercolor"));
+    assert_eq!(
+        file.image_composition.as_deref(),
+        Some("two anime characters")
+    );
     assert_eq!(file.image_model.as_deref(), Some("MOSS-Image"));
     assert_eq!(file.creative_model.as_deref(), Some("Qwen3-4B"));
     assert_eq!(file.image_negative_prompt.as_deref(), Some("glowing eyes"));
@@ -44,6 +50,7 @@ fn reads_the_optional_fields() {
     assert_eq!(file.image_references, Some(PathBuf::from("/mnt/refs")));
     assert_eq!(file.image_reference_count, Some(2));
     assert_eq!(file.image_reference_concept.as_deref(), Some("battle"));
+    assert_eq!(file.image_colors, Some(256));
     assert_eq!(file.candidates, Some(3));
     assert_eq!(file.score_rounds, Some(1));
     assert_eq!(file.audio_draft_sec, Some(60));
