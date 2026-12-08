@@ -48,6 +48,26 @@ fn brief<'a>(vibe: &'a str, detail: &'a str) -> AudioBrief<'a> {
 }
 
 #[test]
+fn meta_agents_keep_texts_or_the_fallback_reason() {
+    let agents = clients::AgentOutputs {
+        harmony: "A minor".to_string(),
+        melody: "box motif".to_string(),
+        rhythm: "3/4 at 90 BPM".to_string(),
+        production: "sparse to full".to_string(),
+    };
+    let kept = agents_json(Some(&agents), None);
+    assert_eq!(kept["harmony"], "A minor");
+    assert_eq!(kept["melody"], "box motif");
+    assert_eq!(kept["rhythm"], "3/4 at 90 BPM");
+    assert_eq!(kept["production"], "sparse to full");
+    assert!(kept.get("fallback").is_none());
+
+    let fallen = agents_json(None, Some("llama-server failed: timeout"));
+    assert_eq!(fallen["fallback"], "llama-server failed: timeout");
+    assert!(fallen.get("harmony").is_none());
+}
+
+#[test]
 fn the_medium_is_always_in_the_audio_prompt() {
     let prompt = compose_audio_prompt(brief("epic orchestral", ""));
     assert!(prompt.starts_with("epic orchestral, 8-bit chiptune"));

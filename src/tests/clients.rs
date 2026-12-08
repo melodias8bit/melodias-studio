@@ -97,6 +97,64 @@ fn the_common_arrangment_typo_still_counts_as_full() {
     assert!(valid_audio_arrangement(text));
 }
 
+fn agent_fixtures() -> AgentOutputs {
+    AgentOutputs {
+        harmony: "KEY\nA minor, aeolian.\nPROGRESSION\nA: | Am | Dm | E7 | Am |.\nCADENCES\nAuthentic into the climax, half into the break.".to_string(),
+        melody: "MOTIF\nE5 G5 A5 G5 over two bars.\nRANGE\nA4 to C6.\nPHRASING\nCall-and-response, varied by inversion in B.".to_string(),
+        rhythm: "METER AND TEMPO\n3/4 at 90 BPM.\nPATTERNS\nSoft felt pulse, shaker on 2 and 3.\nBREAKS\nDrums drop, motif alone.".to_string(),
+        production: "TEXTURE\nSparse intro, normal A, full B.\nENERGY CURVE\nWarmest return at 75 percent.\nTRANSITIONS\nNear-silence break before the climax.".to_string(),
+    }
+}
+
+#[test]
+fn agent_prompts_carry_the_vibe_and_their_own_theory() {
+    let style = "8-bit chiptune";
+    let vibe = "haunted music box waltz";
+    for (rendered, marker) in [
+        (crate::prompts::audio_agent_harmony(style, vibe), "CADENCES"),
+        (crate::prompts::audio_agent_melody(style, vibe), "MOTIF"),
+        (
+            crate::prompts::audio_agent_rhythm(style, vibe),
+            "METER AND TEMPO",
+        ),
+        (
+            crate::prompts::audio_agent_production(style, vibe),
+            "ENERGY CURVE",
+        ),
+        (
+            crate::prompts::audio_agent_orchestrator(style, vibe),
+            "TEMPO AND RHYTHM",
+        ),
+    ] {
+        assert!(rendered.contains(style), "agent prompt lost the style");
+        assert!(rendered.contains(vibe), "agent prompt lost the vibe");
+        assert!(rendered.contains(marker), "agent prompt lost {marker}");
+        assert!(!rendered.contains("{{"), "agent prompt has leftovers");
+    }
+}
+
+#[test]
+fn the_orchestrator_sees_every_specialist_plan() {
+    let agents = agent_fixtures();
+    let user = orchestrator_user("haunted music box waltz", &agents);
+    assert!(user.contains("haunted music box waltz"));
+    assert!(user.contains("A minor, aeolian"));
+    assert!(user.contains("E5 G5 A5 G5"));
+    assert!(user.contains("3/4 at 90 BPM"));
+    assert!(user.contains("Warmest return at 75 percent"));
+}
+
+#[test]
+fn the_waltz_shape_passes_the_header_gate() {
+    // The documented haunted-waltz example: 3/4 meter, Roman numerals,
+    // declared cadences. The gate cannot hear harmony, but it guarantees
+    // the orchestrator kept the 8-header contract the prompt wraps.
+    let merged = "TEMPO AND RHYTHM\nA haunted music box waltz in 3/4 at 90 BPM with a soft felt pulse.\nLEAD\nA four-bar box motif E5 G5 A5 G5 in A minor, varied by inversion in B.\nRHYTHM SECTION\nShaker on beats 2 and 3, soft bass on beat 1, no kick.\nLAYERS\nSparse intro with the motif alone, normal A, full B with pads.\nHARMONY\nA: | Am | Dm | E7 | Am |, B: | F | Dm | Bdim | E7 |, authentic cadence into the climax.\nARRANGEMENT\nCall-and-response between lead and glockenspiel layer across A and B.\nPRODUCTION\nNear-silence break before the warmest return at 75 percent, resolved outro with box decay.\nSTRUCTURE\nIntro, A, B, break, climax, outro.";
+    assert!(valid_audio_arrangement(merged));
+    assert!(merged.contains("3/4"));
+    assert!(merged.contains("| Am | Dm | E7 | Am |"));
+}
+
 fn take(reference: Option<&str>) -> AudioRequest<'_> {
     AudioRequest {
         prompt: "epic 8-bit finale",

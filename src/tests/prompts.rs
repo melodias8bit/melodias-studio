@@ -104,4 +104,13 @@ fn versions_cover_every_family() {
         let text = version.as_str().unwrap();
         assert!(text.starts_with('v'), "{name} version is not vN: {text}");
     }
+    for name in [
+        "audio_agent_harmony",
+        "audio_agent_melody",
+        "audio_agent_rhythm",
+        "audio_agent_production",
+        "audio_agent_orchestrator",
+    ] {
+        assert!(map.contains_key(name), "{name} has no recorded version");
+    }
 }
