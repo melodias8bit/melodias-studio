@@ -57,7 +57,7 @@
           <p class="lede">
             <strong>melodias-studio</strong> is the release pipeline for 8-bit music channels.
             Drop in a reference URL and a vibe; it writes the prompt, draws the cover art,
-            composes an original instrumental chiptune, cuts the 1080p video plus a 9:16
+            composes a validated 16-bar loop with four music agents, cuts the 1080p video plus a 9:16
             vertical short with paste-ready captions, and hands you
             the YouTube copy. Eleven stages, one command, no editing timeline.
           </p>
@@ -247,15 +247,15 @@
         <path data-edge-from="upload" data-edge-to="drafts" data-edge-key="9" data-edge-id="e-upload-drafts" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="572,465;572,414;700,414;700,393" d="M 572 465 L 572 422 Q 572 414 580 414 L 692 414 Q 700 414 700 406 L 700 393" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead)"/>
 
         <!-- Nodes -->
-        <g id="node-prompt" data-node-id="prompt" data-node-label="Image prompt" tabindex="0" role="button" aria-label="Focus Image prompt, LLM writes the English prompt, Pipeline › Concept" aria-pressed="false" data-node-kind="backend" data-node-sublabel="LLM writes the English prompt" data-node-context="Pipeline › Concept">
-          <title>Image prompt · LLM writes the English prompt · Pipeline › Concept</title>
+        <g id="node-prompt" data-node-id="prompt" data-node-label="Image prompt" tabindex="0" role="button" aria-label="Focus Image prompt, Prompt, agents, composition, Pipeline › Concept" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Prompt, agents, composition" data-node-context="Pipeline › Concept">
+          <title>Image prompt · Prompt, agents, composition · Pipeline › Concept</title>
           <rect x="48" y="93" width="148" height="52" rx="8" class="c-mask"/>
           <rect x="48" y="93" width="148" height="52" rx="8" class="c-backend" data-animate="node" style="--step:0" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(54 99) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="114.4" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Image prompt</text>
-          <text data-detail="context" x="122" y="131" class="t-muted" font-size="8" text-anchor="middle">LLM writes the English prompt</text>
+          <text data-detail="context" x="122" y="131" class="t-muted" font-size="8" text-anchor="middle">Prompt, agents, composition</text>
         </g>
 
         <g id="node-master" data-node-id="master" data-node-label="Master + save" tabindex="0" role="button" aria-label="Focus Master + save, Fade, loudness, meta, history, Pipeline › Ship" aria-pressed="false" data-node-kind="database" data-node-sublabel="Fade, loudness, meta, history" data-node-context="Pipeline › Ship">
@@ -315,15 +315,15 @@
           <text data-detail="context" x="548" y="388.5" class="t-muted" font-size="6.6" text-anchor="middle">Keep the loudest 60 s</text>
         </g>
 
-        <g id="node-drafts" data-node-id="drafts" data-node-label="Audio drafts" tabindex="0" role="button" aria-label="Focus Audio drafts, Generate takes, score, retry, Sound › Pools" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Generate takes, score, retry" data-node-context="Sound › Pools">
-          <title>Audio drafts · Generate takes, score, retry · Sound › Pools</title>
+        <g id="node-drafts" data-node-id="drafts" data-node-label="Audio drafts" tabindex="0" role="button" aria-label="Focus Audio drafts, Guide to takes, score, retry, Sound › Pools" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Guide to takes, score, retry" data-node-context="Sound › Pools">
+          <title>Audio drafts · Guide to takes, score, retry · Sound › Pools</title>
           <rect x="652" y="341" width="144" height="52" rx="8" class="c-mask"/>
           <rect x="652" y="341" width="144" height="52" rx="8" class="c-backend" data-animate="node" style="--step:6" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(658 347) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="714.4" y="362" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Audio drafts</text>
-          <text data-detail="context" x="724" y="379" class="t-muted" font-size="8" text-anchor="middle">Generate takes, score, retry</text>
+          <text data-detail="context" x="724" y="379" class="t-muted" font-size="8" text-anchor="middle">Guide to takes, score, retry</text>
         </g>
 
         <g id="node-final" data-node-id="final" data-node-label="Final take" tabindex="0" role="button" aria-label="Focus Final take, Full 210 s from the chosen seed, Sound › Ship" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Full 210 s from the chosen seed" data-node-context="Sound › Ship">
@@ -432,15 +432,16 @@
           <article class="card">
             <h3>Still</h3>
             <p>
-              The vibe becomes an English prompt with the pixel style pinned.
-              The seed and steps travel with the image, so a patched retry replays exactly.
+              The vibe becomes an English prompt with the pixel style pinned, post-quantized
+              to 256 colors. The seed and steps travel with the image, so a patched retry replays exactly.
             </p>
           </article>
           <article class="card">
             <h3>Track</h3>
             <p>
-              An original instrumental, 210 seconds by default. The source is sampled
-              for timbre only, then the master is faded and normalized to -15 LUFS.
+              An original instrumental, 210 seconds by default. Four agents write the arrangement,
+              a validator owns the 16-bar loop, and the synth guide conditions every draft before
+              the master is faded and normalized to -15 LUFS.
             </p>
           </article>
           <article class="card">
@@ -824,7 +825,7 @@
           </details>
           <details>
             <summary>Is the music original?</summary>
-            <p>Yes. Every track is an original instrumental; the reference audio only conditions timbre. The run stores prompts and seeds, so any piece can be replayed or audited later.</p>
+            <p>Yes. Every track is an original instrumental; the reference audio only conditions timbre. Four music agents write the arrangement and a validator checks the 16-bar loop in code before anything renders, so a vibe-only run still composes from scratch. The run stores prompts and seeds, so any piece can be replayed or audited later.</p>
           </details>
           <details>
             <summary>What if I have no judge key?</summary>
@@ -836,7 +837,7 @@
           </details>
           <details>
             <summary>What do the scores mean?</summary>
-            <p>60 percent deterministic rubric plus 40 percent editorial read. The gates are 80 total, 85 technical and 70 editorial. A run that misses after the retry loop is recorded as accepted by limit, with the reason stored in history.</p>
+            <p>60 percent deterministic rubric (<code>score-v3</code>) plus 40 percent editorial read. The gates are 80 total, 85 technical and 70 editorial. A run that misses after the retry loop is recorded as accepted by limit, with the reason stored in history.</p>
           </details>
           <details>
             <summary>Do you publish vertical Shorts?</summary>

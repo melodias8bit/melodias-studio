@@ -45,6 +45,17 @@ for tool in git curl ffmpeg ffprobe; do
   fi
 done
 
+# ImageMagick post-quantizes every thumbnail to IMAGE_COLORS (256 by default).
+# Without it the run keeps going with a warning and ships the full-color
+# render, so it is expected but not fatal.
+if have magick; then
+  note "ok magick: $(command -v magick)"
+elif have convert; then
+  note "ok convert: $(command -v convert)"
+else
+  note "optional: ImageMagick (magick/convert) is missing, thumbnails will skip the post-quantize and keep full color"
+fi
+
 if ! have cargo || ! have rustc; then
   note "installing the Rust toolchain with rustup"
   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs |

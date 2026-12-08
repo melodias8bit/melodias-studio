@@ -2,7 +2,7 @@
 
 > A Rust TUI and CLI that turns a source URL and a vibe into an 8-bit still, an original instrumental chiptune, a 1080p video and the YouTube copy, using local models.
 
-melodias-studio runs an eleven-stage pipeline on your own GPU box: llama.cpp writes the prompt, stable-diffusion.cpp draws the still, audio.cpp composes an original instrumental chiptune, Remotion cuts the 1080p video and the run leaves the YouTube copy ready to paste. No arguments opens the TUI; a URL plus a vibe runs the same pipeline headless. The reference audio only conditions timbre: every track is new material.
+melodias-studio runs an eleven-stage pipeline on your own GPU box: llama.cpp writes the prompt plus four specialist music agents (harmony, melody, rhythm, production) and an orchestrator, a validator checks the resulting 16-bar symbolic loop in code, the CPU synth renders it to a guide that conditions the ACE-Step drafts, stable-diffusion.cpp draws the still, audio.cpp renders the chiptune, Remotion cuts the 1080p video and the run leaves the YouTube copy ready to paste. No arguments opens the TUI; a URL plus a vibe runs the same pipeline headless. The reference audio only conditions timbre: every track is new material.
 
 - Project page: https://melodias8bit.github.io/melodias-studio/
   (demo: #demo, questions: #faq, install: #install)
@@ -16,7 +16,7 @@ melodias-studio runs an eleven-stage pipeline on your own GPU box: llama.cpp wri
 curl -fsSL https://raw.githubusercontent.com/melodias8bit/melodias-studio/main/install.sh | bash
 ```
 
-The installer verifies every prerequisite (Rust 1.90+, yt-dlp, ffmpeg, ffprobe, ssh), clones the repository, builds the release binary and installs it into `~/.local/bin`. Manual path: clone the repository and run `make install`.
+The installer verifies every prerequisite (Rust 1.90+, yt-dlp, ffmpeg, ffprobe, ssh, ImageMagick), clones the repository, builds the release binary and installs it into `~/.local/bin`. Manual path: clone the repository and run `make install`.
 
 Requires three local HTTP services (llama.cpp, stable-diffusion.cpp, audio.cpp) pointed at your GPU box. The cloud judge is optional and needs `OPENCODE_API_KEY` or `OPENROUTER_API_KEY`; without a key the run pauses for a manual pick in the TUI and takes the best-scored default headless.
 
@@ -29,7 +29,7 @@ melodias '<url>' '<vibe>'                   # headless, e.g. 'epic 8-bit orchest
 
 ## Pipeline
 
-Eleven stages in fixed order: image prompt, prepare image, image pool, download, reference, upload, audio drafts, review, final take, master + save, video. Before the review, the deterministic `score-v1` rubric checks both sides and a retry loop regenerates only the side that missed (fixed patch table, never the same patch twice, pool capped at nine candidates per side). A run that misses the targets after the loop is `accepted_by_limit`, not a failure.
+Eleven stages in fixed order: image prompt (thumbnail prompt, YouTube copy, four music agents plus orchestrator, validated 16-bar Composition), prepare image, image pool, download, reference, upload, audio drafts (synth guide renders first, drafts condition on it), review, final take, master + save, video. Before the review, the deterministic `score-v3` rubric checks both sides and a retry loop regenerates only the side that missed (fixed patch table, never the same patch twice, pool capped at nine candidates per side). A run that misses the targets after the loop is `accepted_by_limit`, not a failure. `melodias compose` renders a validated loop standalone with the CPU synth, no GPU.
 
 - Score targets: 80 total (60% technical + 40% editorial), 85 technical, 70 editorial
 - Track: 210 s by default, faded and normalized to -15 LUFS
@@ -39,7 +39,7 @@ Eleven stages in fixed order: image prompt, prepare image, image pool, download,
 
 ## What a run leaves behind
 
-One folder per run with the still, the mastered track, the 1080p video, the YouTube title/description/hashtags, plus `meta.json` (seeds, prompts, scores, verdict), the candidate pools and the `work/` intermediates. The SQLite history records outcomes, findings and applied patches.
+One folder per run with the still, the mastered track, the 1080p video plus 9:16 short, the YouTube title/description/hashtags and `tags.txt`, plus `meta.json` (seeds, prompts, per-agent texts, composition, scores, verdict), the candidate pools and the `work/` intermediates (`composition.json`, `validation.json`, `composition-guide.wav`, stems). The SQLite history records outcomes, findings and applied patches.
 
 ## After the run
 
@@ -50,6 +50,7 @@ One folder per run with the still, the mastered track, the 1080p video, the YouT
 - `make render DIR=output/<slug>`: re-render the video with Remotion
 - `make video DIR=output/<slug>`: cut the video with the ffmpeg fast path
 - `make short DIR=output/<slug>`: cut the 9:16 vertical with captions, same file for TikTok and YouTube Shorts
+- `make compose PROMPT="..." [BARS=16]`: render a validated symbolic loop with the CPU synth, no GPU
 - `make history`: query the local SQLite history
 - `make export CSV=<runs-csv> OUT=<dir>`: render the dashboard overview as static files, no server needed
 - `make dashboard`: serve read-only charts on `127.0.0.1:7373`
@@ -63,6 +64,6 @@ One folder per run with the still, the mastered track, the 1080p video, the YouT
 - Configuration (every variable, key and lifecycle command): https://github.com/melodias8bit/melodias-studio/blob/main/docs/configuration.md
 - Video (Remotion and ffmpeg renderers, overlays, particles): https://github.com/melodias8bit/melodias-studio/blob/main/docs/video.md
 - Architecture map: https://github.com/melodias8bit/melodias-studio/blob/main/docs/architecture/arquitectura.html
-- RFCs (review, deterministic score, chiptune composer): https://github.com/melodias8bit/melodias-studio/blob/main/docs/rfcs/README.md
+- RFCs (review, deterministic score, separated music agents, structured thumbnails): https://github.com/melodias8bit/melodias-studio/blob/main/docs/rfcs/README.md
 - Demo media runbook: https://github.com/melodias8bit/melodias-studio/blob/main/docs/runbooks/site-demo.md
 - Contributing: https://github.com/melodias8bit/melodias-studio/blob/main/CONTRIBUTING.md

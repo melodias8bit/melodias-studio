@@ -81,7 +81,7 @@
       "id": "pipeline",
       "type": "backend",
       "label": "pipeline.rs",
-      "sublabel": "11 stages · pools + judge + video",
+      "sublabel": "11 stages · agents + compose + judge + video",
       "pos": [
         470,
         270
