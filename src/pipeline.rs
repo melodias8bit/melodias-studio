@@ -1349,17 +1349,6 @@ pub fn slugify(text: &str) -> String {
     }
 }
 
-/// Words that switch the arrangement to the calm variant live in
-/// `src/prompts/calm_words.toml`. The vibe carries the mood, so a chill brief
-/// must not get the driving drums and maximum-intensity climax of the
-/// default arrangement.
-fn vibe_is_calm(vibe: &str) -> bool {
-    let haystack = vibe.to_ascii_lowercase();
-    prompts::calm_words()
-        .iter()
-        .any(|word| haystack.contains(word))
-}
-
 /// A validated loop always renders in stage 0: agents repair twice inside
 /// `from_agents`, the template stands in when the model is gone, and anything
 /// else bails loudly as a bug.
@@ -1524,7 +1513,7 @@ pub struct AudioBrief<'a> {
 /// specific extras (BPM, instruments) and is appended verbatim; it stays empty
 /// unless the run needs it. Instrumental only, always.
 fn keyword_template(vibe: &str, style: &str) -> String {
-    if vibe_is_calm(vibe) {
+    if prompts::is_calm(vibe) {
         prompts::audio_template_calm(style, vibe)
     } else {
         prompts::audio_template_driving(style, vibe)

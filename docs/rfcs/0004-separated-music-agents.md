@@ -39,7 +39,7 @@ The literature converges on the same split: keep a symbolic, verifiable layer fo
 
 - Separate composition (what notes, when) from rendering (how it sounds) so each side can be tested and fixed independently.
 - Give each musical role its own theory and its own validation: harmony (functional progressions, cadences), melody (motif, range, phrasing), rhythm (meter, groove, drum patterns), arrangement (texture, energy curve), production (balance, stereo, loudness).
-- Keep the channel pipeline working at every step: Track A is a drop-in prompt change; Track B is opt-in like `melodias chip` today.
+- Keep the channel pipeline working at every step: Track A is a drop-in prompt change; Track B is always on since #96.
 - Reuse the existing rubric (`score.rs`), retry vocabulary (`retry.rs`), history (`history.rs`) and judge (`judge.rs`) instead of inventing a second scoring system.
 - Stay inside one P40 24 GB box: agents run on the LLM already loaded in stage 0 or on CPU; no parallel audio models.
 
@@ -68,7 +68,7 @@ What each piece can and cannot do:
 | `reference_audio` | steer timbre and style | transfer melody or structure |
 | `score.rs` audio side | measure centroid, highs, build, silence, repeat, variety, loudness, peak, duration | hear melody quality, harmony correctness, groove |
 | `judge.rs` | rank pairs editorially | return corrected notes or stems |
-| `chip.rs` cover path | separate stems, transcribe, render NES-valid project | compose original material |
+| `chip.rs` cover path (removed in #91) | separate stems, transcribe, render NES-valid project | compose original material |
 
 ## Design
 
@@ -90,7 +90,7 @@ vibe
 
 Each agent receives: the vibe, `AUDIO_STYLE`, the fixed section skeleton, and the outputs of the agents before it. Each agent validates the previous one and returns findings instead of silently continuing (for example Melody rejects a motif with notes outside the Harmony progression and asks for a correction, at most one repair per agent).
 
-The merged text keeps the exact 8 headers (`src/clients.rs:161`) so `valid_audio_arrangement` still passes and `compose_audio_prompt` needs no format change. The per-agent texts are stored in `meta.json` under `audio.agents` alongside the final prompt, so `melodias image`-style reproduction works for audio too.
+The merged text keeps the exact 8 headers (`src/clients.rs:AUDIO_SECTIONS`) so `valid_audio_arrangement` still passes and `compose_audio_prompt` needs no format change. The per-agent texts are stored in `meta.json` under `audio.agents` alongside the final prompt, so `melodias image`-style reproduction works for audio too.
 
 Cost: four extra short LLM calls (each 100 to 200 tokens) inside stage 0. Seconds on Qwen3-4B, no extra VRAM, no new service.
 
@@ -101,7 +101,7 @@ vibe
   ├─ agents (same four) -> Composition JSON (typed, bar-level)
   ├─ validate (Rust, theory rules, no model)
   ├─ render per voice (SoundFont/FamiStudio on CPU, or one ACE-Step stem pass each)
-  ├─ mix (ffmpeg, same loudnorm chain as chip.rs)
+  ├─ mix (ffmpeg, same loudnorm chain as the channel master)
   └─ evaluate (score.rs gates + metrics + judge)
 ```
 
@@ -118,7 +118,7 @@ Composition
   arrangement     section -> voices active, dynamics curve
 ```
 
-The agents never write FamiStudio text, WAV bytes, or ACE-Step parameters directly. A Rust builder does that after validation, reusing the `chip/model.rs` and `chip/validate.rs` direction from 0003.
+The agents never write FamiStudio text, WAV bytes, or ACE-Step parameters directly. A Rust builder does that after validation, reusing the `src/compose/model.rs` and `src/compose/validate.rs` direction from 0003.
 
 Validation rules enforced in code (not in prose):
 
@@ -140,8 +140,8 @@ Rendering options in order of preference for this repo:
 
 ### Where it hooks into the pipeline
 
-- Stage 0 (`STAGES[0]`): Track A replaces one LLM call with five; the stage boundary does not move and the LLM still unloads before sd-server starts.
-- Stage 6 (Audio drafts): Track A changes nothing in the request shape; drafts and retry keep working. Track B adds an optional `compose` branch that writes `work/composition.json` and `work/validation.json` before the first draft.
+- Stage 0 (`STAGES[0]`): Track A replaces one LLM call with five (four agents plus orchestrator); the stage boundary does not move and the LLM still unloads before sd-server starts.
+- Stage 6 (Audio drafts): Track A changes nothing in the request shape; drafts and retry keep working. Track B always renders the validated composition to `work/composition.json` and `work/validation.json` plus `work/composition-guide.wav` and per-voice stems before the first draft; there is no `COMPOSE_MODE` flag.
 - `meta.json`: adds `audio.agents` (per-agent texts), and for Track B `audio.composition` (the validated JSON path plus validator version).
 - `score.rs`: no new metrics in phase 1. Track B adds validator findings as `source: symbolic` rows next to `deterministic` rows, without changing the technical scale (same lesson rule as 0002: code, patch or reason, test, rubric bump only if the scale changes).
 - `history.rs`: one new nullable column family or JSON sidecar for agent outputs; readers tolerate its absence like the v1 to v2 migration.
@@ -153,7 +153,7 @@ Rendering options in order of preference for this repo:
 | Harmony | functional harmony, circle of fifths, cadences, modal interchange | vibe, style, meter | key + progression per section with Roman numerals | progression without cadence, chromatic chord without preparation |
 | Melody | motivic development, phrase symmetry, range and tessitura | harmony output + vibe | motif + variations + phrasing plan | motif outside key without declared passing tone, literal repeat over 8 bars |
 | Rhythm | meter, groove, drum vocabulary per style, fills and breaks | vibe + tempo intent | BPM + pattern per section | fill mid-section, meter change without bridge bar |
-| Production | orchestration, texture (sparse/normal/full as in `chip.rs`), energy curve | all of the above | layer plan + intro/build/climax/outro targets | full texture everywhere, climax before 60 percent mark |
+| Production | orchestration, texture (sparse/normal/full), energy curve | all of the above | layer plan + intro/build/climax/outro targets | full texture everywhere, climax before 60 percent mark |
 | Orchestrator | prompt synthesis, no new theory | four outputs | merged 8-section text within 900 tokens | any missing header, any vocal instruction |
 
 Each agent system prompt is short (role + 5 to 8 rules + 1 few-shot example in ABC or JSON), pinned in `src/clients.rs` next to the existing prompts, and covered by the same thinking-model guard (`chat_template_kwargs.enable_thinking: false`).
@@ -180,16 +180,16 @@ Input vibe: `haunted music box waltz`.
 
 ### Phase 2: typed Composition and validator
 
-- New `src/compose/` module: `model.rs` (the JSON above), `validate.rs` (the rule list), `render.rs` (SoundFont/FamiStudio CPU path first).
-- `melodias compose "<prompt>" --bars 16` writes `project.txt` or MIDI plus `audio.wav`, `report.json`, `meta.json` (mirrors the `chip/` artifact layout from 0003).
+- New `src/compose/` module: `model.rs` (the JSON above), `validate.rs` (the rule list), `render.rs` (CPU synth path).
+- `melodias compose "<prompt>" --bars 16` writes `composition.json`, `composition.mid`, `audio.wav`, `master.wav`, `work/validation.json` and `meta.json`.
 - Tests: model round trip, each validator rule with a passing and a failing fixture, builder determinism from the same JSON.
 - Acceptance: an 8 to 16 bar loop renders from JSON with zero manual steps and a validation report listing measured and unmeasured checks.
 
 ### Phase 3: wire composition into the channel
 
-- Optional `COMPOSE_MODE=agents` branch in stage 6: validated composition renders stems, ACE-Step optionally re-renders the mix with the synth guide as `reference_audio`, then the normal draft scoring, retry, review, final take and master run unchanged.
-- Validator findings feed `retry.rs` as new patchable codes or documented unpatchable ones.
-- Acceptance: a full run with `COMPOSE_MODE=agents` reaches the review with `work/composition.json` and `work/validation.json` present and the technical score at or above the default-pipeline baseline.
+- Always-on Track B wiring in stage 0/6: the validated composition renders stems, ACE-Step re-renders the mix with the synth guide as `reference_audio`, then the normal draft scoring, retry, review, final take and master run unchanged.
+- Validator findings stay out of `retry.rs` on purpose: compositions reaching stage 6 are clean by construction.
+- Acceptance: a full run reaches the review with `work/composition.json` and `work/validation.json` present and the technical score at or above the default-pipeline baseline.
 
 ### Phase 4: knowledge base (only if phases 1 to 3 justify it)
 

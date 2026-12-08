@@ -1,0 +1,50 @@
+# Eye wording the 4B likes for dramatic prompts, replaced verbatim before the
+# image request. Longest phrases first so a generic rule never leaves a
+# half-replaced phrase behind. Order in this file is the replacement order.
+version = 1
+description = "Eye wording replacements applied to the thumbnail prompt."
+date = "2026-12-08"
+
+[[replacement]]
+from = "glowing red eyes"
+to = "soft green eyes"
+
+[[replacement]]
+from = "Glowing red eyes"
+to = "soft green eyes"
+
+[[replacement]]
+from = "glowing pixel eyes"
+to = "soft eyes"
+
+[[replacement]]
+from = "Glowing pixel eyes"
+to = "soft eyes"
+
+[[replacement]]
+from = "pixel eyes"
+to = "soft eyes"
+
+[[replacement]]
+from = "Pixel eyes"
+to = "soft eyes"
+
+[[replacement]]
+from = "glowing eyes"
+to = "soft eyes"
+
+[[replacement]]
+from = "Glowing eyes"
+to = "soft eyes"
+
+[[replacement]]
+from = "neon eyes"
+to = "soft eyes"
+
+[[replacement]]
+from = "empty eyes"
+to = "soft eyes"
+
+[[replacement]]
+from = "red eyes"
+to = "soft green eyes"

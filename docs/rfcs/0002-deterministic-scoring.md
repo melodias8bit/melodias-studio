@@ -136,7 +136,7 @@ The judge returns 0..100 for each of five axes, plus `must_fix` codes. `editoria
 | `retro` | true pixel-art and chiptune character, not generic anime or orchestral | 15 |
 | `coherence` | image and audio feel like the same piece | 15 |
 
-Implemented in `src/judge.rs` (`EditorialAxes`, `editorial_score`) and `src/score.rs` (`EDITORIAL_WEIGHTS`, `editorial_from_axes`). The weights are fixed data in `score-v1`, next to the patch table: composition and style carry the readability and channel adherence the judge is for, eyes keeps the past defect visible, retro and coherence split the rest. Verdicts written before the axes fall back to the single opaque score (`omni.best.score` or `judge.score`).
+Implemented in `src/judge.rs` (`EditorialAxes`, `editorial_score`) and `src/score.rs` (`EDITORIAL_WEIGHTS`, `editorial_from_axes`). The weights are fixed data in `score-v3`, next to the patch table: composition and style carry the readability and channel adherence the judge is for, eyes keeps the past defect visible, retro and coherence split the rest. Verdicts written before the axes fall back to the single opaque score (`omni.best.score` or `judge.score`).
 
 When the judge is off, `editorial` is absent and the total equals the technical score.
 
@@ -217,7 +217,7 @@ create table runs (
   started_at text not null,
   slug text not null,
   vibe text not null,
-  rubric text not null default 'score-v1',
+  rubric text not null default 'score-v3',
   technical real,
   editorial real,
   total real,
@@ -299,7 +299,7 @@ The findings and patches tables are the memory; this is the rule that writes to 
 1. A new finding code with a deterministic measure, no model and no new dependency.
 2. A patch entry in `src/retry.rs` so the loop can fix it, or a documented reason why it stays unpatchable.
 3. A unit test with a synthetic fixture plus the worked-example numbers.
-4. A rubric bump when the technical scale changes (`score-v1` to `score-v2` for `AUD_REPEAT`), so trends only compare rows with the same rubric. `melodias backfill --replace` re-scores old runs under the new rubric.
+4. A rubric bump when the technical scale changes (`score-v2` to `score-v3` for `AUD_REPEAT`), so trends only compare rows with the same rubric. `melodias backfill --replace` re-scores old runs under the new rubric.
 
 `AUD_REPEAT` is lesson one. Global structure (the same 30 s section six times) stays editorial under `retro` and `coherence`; the number only sees local stalls.
 
@@ -337,7 +337,7 @@ The current run, scored with this rubric:
 | Audio | duration | 210.0 s | 5.0 / 5 |
 | Audio | repeat | no stall over 8 s | 8.0 / 8 |
 
-`technical = 72.2`, `editorial = 67`, `total = 70.1` under `score-v1`. Under `score-v2` the same run keeps full `AUD_REPEAT` marks, so technical rises about one point; the verdict is unchanged. The run would fail the 80 target, and the report would name `IMG_PALETTE` as the first fix. Posterizing to 2,048 colors takes technical to 92.2 and total to 82.1, before touching the audio. `melodias score` reproduces this table.
+`technical = 72.2`, `editorial = 67`, `total = 70.1` under `score-v2`. Under `score-v3` the same run keeps full `AUD_REPEAT` marks, so technical rises about one point; the verdict is unchanged. The run would fail the 80 target, and the report would name `IMG_PALETTE` as the first fix. Posterizing to 2,048 colors takes technical to 92.2 and total to 82.1, before touching the audio. `melodias score` reproduces this table.
 
 ## Calibration
 
@@ -352,7 +352,7 @@ The editorial score is the weak part and the RFC does not hide it:
 
 1. **Metrics and `melodias score`.** Done: `src/score.rs`, pure functions over pixel buffers plus parsers for `ffmpeg` output, `melodias score <dir>` and `work/score.json`, findings in the report. Every candidate and the final pair are scored; drafts skip the master-only metrics. No database, no loop.
 2. **History in every run.** Done: `rusqlite` with the bundled feature, one write at the end of a run, `melodias history` reads. `MELODIAS_DB` and the default path. Findings of the final pair are stored at run level (`candidate_id` null); the pool candidates keep their full score in `candidates.score_json`. `melodias backfill` covers the runs made before it existed.
-3. **Retry loop.** Done: `src/retry.rs` holds the patch table, the finding picker and the prompt application; the pipeline runs the image rounds in the image stage and the audio round in the drafts stage, records every patch in `patches`, and stores `accepted_by_limit` with a reason. The judge prompt receives the deterministic findings and asks for `must_fix` codes. The editorial axes and weights remain open.
+3. **Retry loop.** Done: `src/retry.rs` holds the patch table, the finding picker and the prompt application; the pipeline runs the image rounds in the image stage and the audio round in the drafts stage, records every patch in `patches`, and stores `accepted_by_limit` with a reason. The judge prompt receives the deterministic findings and asks for `must_fix` codes. The editorial axes and weights are implemented (`score-v3`).
 4. **Dashboard.** Done (first version): `melodias dashboard` serves a local read-only page over the database with the score per run and the cost per finding. It is a Rust server plus static files in `dashboard/`, polls once a minute and needs no build step. The editorial axes are charted per run and for the latest judged run on the overview. The static CSV export is done (`melodias export`, `src/export.rs`).
 
 ## Tests

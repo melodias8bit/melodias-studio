@@ -1,0 +1,13 @@
+# Cast options for IMAGE_COMPOSITION=auto. One entry is drawn per run so the
+# channel gets single-character portraits, duos, groups and landscapes over
+# time instead of the same framing every thumbnail.
+version = 1
+description = "Cast options for IMAGE_COMPOSITION=auto, drawn once per run."
+date = "2026-12-08"
+
+options = [
+  "one anime character in a scene",
+  "two anime characters in a scene",
+  "a small group of anime characters in a scene",
+  "a scenic landscape with no characters",
+]

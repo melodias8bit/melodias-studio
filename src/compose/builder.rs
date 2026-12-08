@@ -40,13 +40,6 @@ impl Rng {
     }
 }
 
-fn is_calm(prompt: &str) -> bool {
-    let haystack = prompt.to_ascii_lowercase();
-    crate::prompts::calm_words()
-        .iter()
-        .any(|word| haystack.contains(word))
-}
-
 /// Deterministic loop from the vibe: calm prompts get a minor 3/4 waltz,
 /// anything else a driving minor 4/4. Key, tempo jitter, motif contour and
 /// arpeggio patterns all derive from the prompt hash. The output always
@@ -54,7 +47,7 @@ fn is_calm(prompt: &str) -> bool {
 pub fn template_for(prompt: &str, bars: u32) -> Composition {
     let bars = bars.clamp(MIN_TEMPLATE_BARS, MAX_TEMPLATE_BARS);
     let mut rng = Rng::from_seed(prompt);
-    let calm = is_calm(prompt);
+    let calm = crate::prompts::is_calm(prompt);
     let (key_name, tonic, meter, tempo) = if calm {
         let tonic = [9, 2, 4][rng.below(3) as usize];
         let name = match tonic {
@@ -601,9 +594,10 @@ fn write_melody(
 }
 
 /// Turns Track A plans into a typed `Composition`: one structured call with
-/// the JSON schema, serde parse, validation, and at most two repairs fed
-/// back as findings. Needs the GPU session from stage 0; the deterministic
-/// [`template_for`] covers the no-GPU path.
+/// the JSON schema, serde parse, validation, and at most two repairs
+/// (see `crate::clients::MAX_COMPOSITION_REPAIRS`) fed back as findings.
+/// Needs the GPU session from stage 0; the deterministic [`template_for`]
+/// covers the no-GPU path.
 pub fn from_agents(
     cfg: &crate::config::Config,
     prompt: &str,
@@ -612,12 +606,11 @@ pub fn from_agents(
     merged: &str,
 ) -> anyhow::Result<Composition> {
     let system = crate::prompts::compose_json(bars);
-    let user = format!(
-        "Vibe: {prompt}\n\nHarmony plan:\n{}\n\nMelody plan:\n{}\n\nRhythm plan:\n{}\n\nProduction plan:\n{}\n\nMerged arrangement:\n{merged}\n\nReply with ONLY the JSON object.",
-        agents.harmony, agents.melody, agents.rhythm, agents.production
-    );
+    let base = crate::clients::orchestrator_user(prompt, agents);
+    let user =
+        format!("{base}\n\nMerged arrangement:\n{merged}\n\nReply with ONLY the JSON object.");
     let mut last_error = String::new();
-    for _ in 0..3 {
+    for _ in 0..=crate::clients::MAX_COMPOSITION_REPAIRS {
         let attempt = if last_error.is_empty() {
             user.clone()
         } else {
@@ -634,14 +627,7 @@ pub fn from_agents(
                 if report.is_clean() {
                     return Ok(comp);
                 }
-                last_error = report
-                    .findings
-                    .iter()
-                    .map(|finding| {
-                        format!("[{} bar {}] {}", finding.code, finding.bar, finding.message)
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n");
+                last_error = findings_summary(&report.findings);
             }
             Err(error) => last_error = format!("not valid Composition JSON: {error}"),
         }

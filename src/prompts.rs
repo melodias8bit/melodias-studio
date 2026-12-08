@@ -151,6 +151,26 @@ pub fn prompt_versions_json() -> serde_json::Value {
             include_str!("prompts/calm_words.toml"),
             "prompts/calm_words.toml",
         ),
+        (
+            "image_composition",
+            include_str!("prompts/image_composition.toml"),
+            "prompts/image_composition.toml",
+        ),
+        (
+            "audio_sections",
+            include_str!("prompts/audio_sections.toml"),
+            "prompts/audio_sections.toml",
+        ),
+        (
+            "eye_replacements",
+            include_str!("prompts/eye_replacements.toml"),
+            "prompts/eye_replacements.toml",
+        ),
+        (
+            "youtube_defaults",
+            include_str!("prompts/youtube_defaults.toml"),
+            "prompts/youtube_defaults.toml",
+        ),
     ] {
         let version = toml_version(file, path);
         map.insert(
@@ -416,6 +436,14 @@ pub fn calm_words() -> &'static [&'static str] {
     CALM_WORDS.get_or_init(parse_calm_words)
 }
 
+/// Single calm-vibe check shared by the pipeline keyword fallback and the
+/// compose template: calm prompts get the slow arrangement, anything else the
+/// driving one. Wording lives in `prompts/calm_words.toml`.
+pub fn is_calm(vibe: &str) -> bool {
+    let haystack = vibe.to_ascii_lowercase();
+    calm_words().iter().any(|word| haystack.contains(word))
+}
+
 fn parse_ref_scenes() -> HashMap<String, String> {
     let value: toml::Value =
         toml::from_str(include_str!("prompts/ref_scenes.toml")).expect("prompts/ref_scenes.toml");
@@ -452,6 +480,134 @@ pub fn ref_suffix() -> &'static str {
     // The style and scene are interpolated by the caller; the fixed tail is
     // the only part that needs to stay identical across concepts.
     "limited palette, hard edges, flat shading, no text, no watermark"
+}
+
+fn parse_image_compositions() -> &'static [&'static str] {
+    let value: toml::Value = toml::from_str(include_str!("prompts/image_composition.toml"))
+        .expect("prompts/image_composition.toml");
+    let options: Vec<&'static str> = value
+        .get("options")
+        .and_then(|item| item.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(|option| leak_str(option.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    Vec::leak(options)
+}
+
+static IMAGE_COMPOSITION_OPTIONS: OnceLock<&'static [&'static str]> = OnceLock::new();
+
+/// Cast options used when `IMAGE_COMPOSITION` is `auto`. Versioned in
+/// `prompts/image_composition.toml`; the draw is per run so the channel gets
+/// single-character portraits, duos, groups and landscapes over time.
+pub fn image_compositions() -> &'static [&'static str] {
+    IMAGE_COMPOSITION_OPTIONS.get_or_init(parse_image_compositions)
+}
+
+fn parse_audio_sections() -> &'static [&'static str] {
+    let value: toml::Value = toml::from_str(include_str!("prompts/audio_sections.toml"))
+        .expect("prompts/audio_sections.toml");
+    let sections: Vec<&'static str> = value
+        .get("sections")
+        .and_then(|item| item.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(|section| leak_str(section.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    Vec::leak(sections)
+}
+
+static AUDIO_SECTION_LIST: OnceLock<&'static [&'static str]> = OnceLock::new();
+
+/// Fixed 8-section skeleton of the Track A arrangement, in order. Versioned
+/// in `prompts/audio_sections.toml` and quoted in
+/// `prompts/audio_agent_orchestrator.md`; changing it means changing the
+/// orchestrator prompt and its test too.
+pub fn audio_sections() -> &'static [&'static str] {
+    AUDIO_SECTION_LIST.get_or_init(parse_audio_sections)
+}
+
+fn parse_eye_replacements() -> &'static [(&'static str, &'static str)] {
+    let value: toml::Value = toml::from_str(include_str!("prompts/eye_replacements.toml"))
+        .expect("prompts/eye_replacements.toml");
+    let pairs: Vec<(&'static str, &'static str)> = value
+        .get("replacement")
+        .and_then(|item| item.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let from = item.get("from")?.as_str()?;
+                    let to = item.get("to")?.as_str()?;
+                    Some((leak_str(from.to_string()), leak_str(to.to_string())))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Vec::leak(pairs)
+}
+
+static EYE_REPLACEMENTS: OnceLock<&'static [(&'static str, &'static str)]> = OnceLock::new();
+
+/// Eye wording replacements applied to the thumbnail prompt, in file order
+/// (longest phrases first). Versioned in `prompts/eye_replacements.toml`.
+pub fn eye_replacements() -> &'static [(&'static str, &'static str)] {
+    EYE_REPLACEMENTS.get_or_init(parse_eye_replacements)
+}
+
+#[derive(Clone, Debug)]
+pub struct YoutubeDefaults {
+    pub title_max: usize,
+    pub title_fallback: String,
+    pub min_hashtags: usize,
+    pub max_hashtags: usize,
+    pub default_hashtags: Vec<String>,
+}
+
+fn parse_youtube_defaults() -> YoutubeDefaults {
+    let value: toml::Value = toml::from_str(include_str!("prompts/youtube_defaults.toml"))
+        .expect("prompts/youtube_defaults.toml");
+    let get_usize = |key: &str, fallback: i64| -> usize {
+        value
+            .get(key)
+            .and_then(toml::Value::as_integer)
+            .unwrap_or(fallback)
+            .max(1) as usize
+    };
+    YoutubeDefaults {
+        title_max: get_usize("title_max", 100),
+        title_fallback: value
+            .get("title_fallback")
+            .and_then(|item| item.as_str())
+            .unwrap_or("8-bit music")
+            .to_string(),
+        min_hashtags: get_usize("min_hashtags", 6),
+        max_hashtags: get_usize("max_hashtags", 8),
+        default_hashtags: value
+            .get("default_hashtags")
+            .and_then(|item| item.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
+}
+
+static YOUTUBE_DEFAULTS: OnceLock<YoutubeDefaults> = OnceLock::new();
+
+/// Fallback title cap and default hashtags for the YouTube copy. Versioned in
+/// `prompts/youtube_defaults.toml`; the short caps live in `shorts.toml`.
+pub fn youtube_defaults() -> &'static YoutubeDefaults {
+    YOUTUBE_DEFAULTS.get_or_init(parse_youtube_defaults)
 }
 
 #[cfg(test)]

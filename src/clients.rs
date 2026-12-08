@@ -86,19 +86,9 @@ fn wait(name: &str, timeout: Duration, probe: impl Fn() -> Result<()>) -> Result
     }
 }
 
-/// Cast options used when `IMAGE_COMPOSITION` is `auto`. The draw is per run,
-/// so a channel gets single-character portraits, duos, groups and landscapes
-/// over time instead of the same framing every thumbnail.
-pub const IMAGE_COMPOSITIONS: &[&str] = &[
-    "one anime character in a scene",
-    "two anime characters in a scene",
-    "a small group of anime characters in a scene",
-    "a scenic landscape with no characters",
-];
-
 /// Resolves the composition sent to the thumbnail prompt. `auto` (or empty)
-/// picks one entry at random per run; any other text is sent verbatim so a run
-/// can force its framing.
+/// picks one entry at random per run from `prompts/image_composition.toml`;
+/// any other text is sent verbatim so a run can force its framing.
 pub fn image_composition_value(configured: &str) -> String {
     let trimmed = configured.trim();
     if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
@@ -108,7 +98,8 @@ pub fn image_composition_value(configured: &str) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos() as usize)
         .unwrap_or(0);
-    IMAGE_COMPOSITIONS[nanos % IMAGE_COMPOSITIONS.len()].to_string()
+    let options = prompts::image_compositions();
+    options[nanos % options.len().max(1)].to_string()
 }
 
 pub fn ask_image_prompt(cfg: &Config, vibe: &str) -> Result<String> {
@@ -153,38 +144,24 @@ pub fn ask_image_prompt(cfg: &Config, vibe: &str) -> Result<String> {
 }
 
 /// The 4B likes to write "glowing red eyes" for dramatic prompts, and the image
-/// model renders it literally as pixel crosses. Keep the eyes natural without
-/// touching the rest of the scene. Longest phrases go first so the generic
-/// "eyes" rules do not leave a half-replaced phrase behind.
+/// model renders it literally as pixel crosses. Replacements are versioned in
+/// `prompts/eye_replacements.toml` (longest phrases first); this function only
+/// applies them in file order.
 pub fn sanitize_eye_prompt(prompt: &str) -> String {
-    prompt
-        .replace("glowing red eyes", "soft green eyes")
-        .replace("Glowing red eyes", "soft green eyes")
-        .replace("glowing pixel eyes", "soft eyes")
-        .replace("Glowing pixel eyes", "soft eyes")
-        .replace("pixel eyes", "soft eyes")
-        .replace("Pixel eyes", "soft eyes")
-        .replace("glowing eyes", "soft eyes")
-        .replace("Glowing eyes", "soft eyes")
-        .replace("neon eyes", "soft eyes")
-        .replace("empty eyes", "soft eyes")
-        .replace("red eyes", "soft green eyes")
+    let mut out = prompt.to_string();
+    for (from, to) in prompts::eye_replacements() {
+        out = out.replace(from, to);
+    }
+    out
 }
 
-/// Section headers of the audio arrangement, in order. The skeleton is fixed;
-/// the LLM writes the content of each section from the vibe, so an arbitrary
-/// brief ("haunted music box waltz") gets its own tempo and dynamics instead
-/// of falling into a hardcoded branch.
-pub const AUDIO_SECTIONS: &[&str] = &[
-    "TEMPO AND RHYTHM",
-    "LEAD",
-    "RHYTHM SECTION",
-    "LAYERS",
-    "HARMONY",
-    "ARRANGEMENT",
-    "PRODUCTION",
-    "STRUCTURE",
-];
+/// Section headers of the audio arrangement, in order. Versioned in
+/// `prompts/audio_sections.toml`; the LLM writes the content of each section
+/// from the vibe, so an arbitrary brief gets its own tempo and dynamics
+/// instead of falling into a hardcoded branch.
+pub fn audio_sections() -> &'static [&'static str] {
+    prompts::audio_sections()
+}
 
 /// Asks the LLM for the sectional arrangement of the track. The style medium
 /// and the instrumental-only rule are pinned here, so the reply only decides
@@ -261,23 +238,35 @@ pub struct Arrangement {
     pub agents: AgentOutputs,
 }
 
+/// Repair budgets for the two LLM loops: one retry per Track A agent call,
+/// two repairs for the Track B structured Composition call. Shared here so the
+/// prompts, the callers and the docs quote the same numbers.
+pub const MAX_AGENT_REPAIRS: u32 = 1;
+pub const MAX_COMPOSITION_REPAIRS: u32 = 2;
+
 /// User message for the orchestrator: the four specialist plans to merge.
 /// Kept as a pure function so the contract is testable without the GPU.
-fn orchestrator_user(vibe: &str, agents: &AgentOutputs) -> String {
+/// `pub(crate)` so the Track B builder reuses the same prefix instead of
+/// rebuilding the four plan lines.
+pub(crate) fn orchestrator_user(vibe: &str, agents: &AgentOutputs) -> String {
     format!(
         "Vibe: {vibe}\n\nHarmony plan:\n{}\n\nMelody plan:\n{}\n\nRhythm plan:\n{}\n\nProduction plan:\n{}",
         agents.harmony, agents.melody, agents.rhythm, agents.production
     )
 }
 
-/// One agent call with at most one repair: a failed or empty reply retries
-/// that call once, then the error propagates and the pipeline falls back to
-/// the local keyword template.
+/// One agent call with at most one repair (see `MAX_AGENT_REPAIRS`): a failed
+/// or empty reply retries that call once, then the error propagates and the
+/// pipeline falls back to the local keyword template.
 fn agent_call(cfg: &Config, system: &str, user: &str, max_tokens: u32) -> Result<String> {
-    match chat(cfg, system, user, 0.7, max_tokens) {
-        Ok(text) => Ok(text),
-        Err(_) => chat(cfg, system, user, 0.7, max_tokens),
+    let mut last: Option<anyhow::Error> = None;
+    for _ in 0..=MAX_AGENT_REPAIRS {
+        match chat(cfg, system, user, 0.7, max_tokens) {
+            Ok(text) => return Ok(text),
+            Err(error) => last = Some(error),
+        }
     }
+    Err(last.unwrap())
 }
 
 /// One chat completion against the local LLM. Same thinking-model guard as
@@ -328,7 +317,7 @@ pub(crate) fn chat(
 /// producing a lopsided prompt.
 fn valid_audio_arrangement(text: &str) -> bool {
     let upper = text.to_ascii_uppercase();
-    AUDIO_SECTIONS.iter().all(|section| {
+    audio_sections().iter().all(|section| {
         // Models often misspell ARRANGEMENT as ARRANGMENT; accept either, the
         // musical content is what matters.
         if *section == "ARRANGEMENT" {
