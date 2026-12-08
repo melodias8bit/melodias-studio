@@ -71,8 +71,24 @@ fn split_frontmatter(file: &str) -> (u64, String) {
 const PROMPT_FILES: &[(&str, &str)] = &[
     ("image_system", include_str!("prompts/image_system.md")),
     (
-        "audio_arrangement",
-        include_str!("prompts/audio_arrangement.md"),
+        "audio_agent_harmony",
+        include_str!("prompts/audio_agent_harmony.md"),
+    ),
+    (
+        "audio_agent_melody",
+        include_str!("prompts/audio_agent_melody.md"),
+    ),
+    (
+        "audio_agent_rhythm",
+        include_str!("prompts/audio_agent_rhythm.md"),
+    ),
+    (
+        "audio_agent_production",
+        include_str!("prompts/audio_agent_production.md"),
+    ),
+    (
+        "audio_agent_orchestrator",
+        include_str!("prompts/audio_agent_orchestrator.md"),
     ),
     (
         "audio_template_calm",
@@ -160,8 +176,39 @@ pub fn image_system(style: &str, composition: &str) -> String {
     )
 }
 
-pub fn audio_arrangement(style: &str) -> String {
-    render(&body("audio_arrangement"), &[("style", style)])
+pub fn audio_agent_harmony(style: &str, vibe: &str) -> String {
+    render(
+        &body("audio_agent_harmony"),
+        &[("style", style), ("vibe", vibe)],
+    )
+}
+
+pub fn audio_agent_melody(style: &str, vibe: &str) -> String {
+    render(
+        &body("audio_agent_melody"),
+        &[("style", style), ("vibe", vibe)],
+    )
+}
+
+pub fn audio_agent_rhythm(style: &str, vibe: &str) -> String {
+    render(
+        &body("audio_agent_rhythm"),
+        &[("style", style), ("vibe", vibe)],
+    )
+}
+
+pub fn audio_agent_production(style: &str, vibe: &str) -> String {
+    render(
+        &body("audio_agent_production"),
+        &[("style", style), ("vibe", vibe)],
+    )
+}
+
+pub fn audio_agent_orchestrator(style: &str, vibe: &str) -> String {
+    render(
+        &body("audio_agent_orchestrator"),
+        &[("style", style), ("vibe", vibe)],
+    )
 }
 
 pub fn audio_template_calm(style: &str, vibe: &str) -> String {

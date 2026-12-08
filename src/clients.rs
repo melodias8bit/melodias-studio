@@ -189,19 +189,119 @@ pub const AUDIO_SECTIONS: &[&str] = &[
 /// Asks the LLM for the sectional arrangement of the track. The style medium
 /// and the instrumental-only rule are pinned here, so the reply only decides
 /// the musical content, never the channel constraints.
-pub fn ask_audio_arrangement(cfg: &Config, vibe: &str) -> Result<String> {
+///
+/// Track A of RFC 0004: four specialist agents (Harmony, Melody, Rhythm,
+/// Production) plus one Orchestrator that merges their outputs into the
+/// single arrangement the pipeline already sends. Each agent sees the vibe
+/// plus the outputs of the agents before it and may open with one CORRECTION
+/// line instead of silently continuing. At most one repair attempt per agent:
+/// a failed or empty reply retries that call once, then the whole chain fails
+/// open and the pipeline falls back to the local keyword template.
+pub fn ask_audio_arrangement(cfg: &Config, vibe: &str) -> Result<Arrangement> {
+    let style = cfg.audio_style.as_str();
+    let harmony = agent_call(
+        cfg,
+        &prompts::audio_agent_harmony(style, vibe),
+        &format!("Vibe: {vibe}"),
+        250,
+    )?;
+    let melody = agent_call(
+        cfg,
+        &prompts::audio_agent_melody(style, vibe),
+        &format!("Vibe: {vibe}\n\nHarmony plan:\n{harmony}"),
+        250,
+    )?;
+    let rhythm = agent_call(
+        cfg,
+        &prompts::audio_agent_rhythm(style, vibe),
+        &format!("Vibe: {vibe}\n\nHarmony plan:\n{harmony}\n\nMelody plan:\n{melody}"),
+        250,
+    )?;
+    let production = agent_call(
+        cfg,
+        &prompts::audio_agent_production(style, vibe),
+        &format!(
+            "Vibe: {vibe}\n\nHarmony plan:\n{harmony}\n\nMelody plan:\n{melody}\n\nRhythm plan:\n{rhythm}"
+        ),
+        250,
+    )?;
+    let agents = AgentOutputs {
+        harmony,
+        melody,
+        rhythm,
+        production,
+    };
+    let merged = agent_call(
+        cfg,
+        &prompts::audio_agent_orchestrator(style, vibe),
+        &orchestrator_user(vibe, &agents),
+        900,
+    )?;
+    if valid_audio_arrangement(&merged) {
+        Ok(Arrangement { merged, agents })
+    } else {
+        bail!("the orchestrator reply has no full 8-section arrangement")
+    }
+}
+
+/// Per-agent texts from one Track A run, stored in `meta.json` under
+/// `audio.agents` so a run stays reproducible without the config file.
+#[derive(Clone, Debug)]
+pub struct AgentOutputs {
+    pub harmony: String,
+    pub melody: String,
+    pub rhythm: String,
+    pub production: String,
+}
+
+/// The merged 8-section arrangement plus the per-agent texts behind it.
+#[derive(Clone, Debug)]
+pub struct Arrangement {
+    pub merged: String,
+    pub agents: AgentOutputs,
+}
+
+/// User message for the orchestrator: the four specialist plans to merge.
+/// Kept as a pure function so the contract is testable without the GPU.
+fn orchestrator_user(vibe: &str, agents: &AgentOutputs) -> String {
+    format!(
+        "Vibe: {vibe}\n\nHarmony plan:\n{}\n\nMelody plan:\n{}\n\nRhythm plan:\n{}\n\nProduction plan:\n{}",
+        agents.harmony, agents.melody, agents.rhythm, agents.production
+    )
+}
+
+/// One agent call with at most one repair: a failed or empty reply retries
+/// that call once, then the error propagates and the pipeline falls back to
+/// the local keyword template.
+fn agent_call(cfg: &Config, system: &str, user: &str, max_tokens: u32) -> Result<String> {
+    match chat(cfg, system, user, 0.7, max_tokens) {
+        Ok(text) => Ok(text),
+        Err(_) => chat(cfg, system, user, 0.7, max_tokens),
+    }
+}
+
+/// One chat completion against the local LLM. Same thinking-model guard as
+/// the other local calls: the tokens are for the answer, not for
+/// reasoning_content. An empty reply is an error so the caller can repair.
+fn chat(
+    cfg: &Config,
+    system: &str,
+    user: &str,
+    temperature: f32,
+    max_tokens: u32,
+) -> Result<String> {
     let url = format!("{}/v1/chat/completions", cfg.llm_url.trim_end_matches('/'));
-    let system = prompts::audio_arrangement(&cfg.audio_style);
     let body = json!({
         "model": cfg.llm_model,
-        "temperature": 0.7,
-        "max_tokens": 900,
-        // Same thinking-model guard as the other local calls: the tokens are
-        // for the arrangement, not for reasoning_content.
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+        // The host now runs a Qwen3 thinking model: without this flag the
+        // token budget is spent on reasoning_content and the reply comes
+        // back with an empty content and finish_reason length.
         "chat_template_kwargs": {"enable_thinking": false},
         "messages": [
             {"role": "system", "content": system},
-            {"role": "user", "content": format!("Vibe: {vibe}")}
+            {"role": "user", "content": user}
         ]
     });
     let resp: serde_json::Value = long_client()?
@@ -215,10 +315,10 @@ pub fn ask_audio_arrangement(cfg: &Config, vibe: &str) -> Result<String> {
         .as_str()
         .context("LLM response without content")?;
     let text = raw.trim().to_string();
-    if valid_audio_arrangement(&text) {
-        Ok(text)
+    if text.is_empty() {
+        bail!("the LLM returned an empty reply")
     } else {
-        bail!("the LLM reply has no full 8-section arrangement")
+        Ok(text)
     }
 }
 

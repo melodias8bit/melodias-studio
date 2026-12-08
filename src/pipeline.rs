@@ -281,8 +281,10 @@ fn run(
 
     // The LLM writes the thumbnail prompt while it still owns the GPU. It also
     // writes the YouTube copy and the audio arrangement here so no other stage
-    // pays for a second load.
-    let (image_prompt_text, youtube_draft, audio_arrangement) = step(tx, 0, || {
+    // pays for a second load. The arrangement is five small calls (four
+    // specialist agents plus the orchestrator); any failure falls back to
+    // the local keyword template, never to a partial merge.
+    let (image_prompt_text, youtube_draft, audio_arrangement, audio_agents) = step(tx, 0, || {
         media::ssh_run(cfg, &cfg.llm_start_cmd)?;
         clients::wait_llm(cfg, Duration::from_secs(180))?;
         let prompt = clients::ask_image_prompt(cfg, vibe)?;
@@ -296,17 +298,18 @@ fn run(
                 None
             }
         };
-        let arrangement = match clients::ask_audio_arrangement(cfg, vibe) {
-            Ok(text) => Some(text),
+        let (agents, arrangement) = match clients::ask_audio_arrangement(cfg, vibe) {
+            Ok(result) => (agents_json(Some(&result.agents), None), Some(result.merged)),
             Err(error) => {
+                let reason = format!("{error:#}");
                 log(
                     tx,
-                    format!("arrangement: keeping the local template: {error:#}"),
+                    format!("arrangement: keeping the local template: {reason}"),
                 );
-                None
+                (agents_json(None, Some(&reason)), None)
             }
         };
-        Ok((prompt, youtube, arrangement))
+        Ok((prompt, youtube, arrangement, agents))
     })?;
     let mut image_prompt = retry::Prompt::new(image_prompt_text, cfg.image_negative_prompt.clone());
     let youtube_models = youtube::Models {
@@ -651,6 +654,7 @@ fn run(
                 "model": cfg.audio_model,
                 "prompt": &audio_prompt.positive,
                 "negative_prompt": &audio_prompt.negative,
+                "agents": audio_agents,
                 "draft": {
                     "duration_sec": cfg.audio_draft_sec,
                     "steps": cfg.audio_draft_steps,
@@ -1325,6 +1329,26 @@ fn vibe_is_calm(vibe: &str) -> bool {
     prompts::calm_words()
         .iter()
         .any(|word| haystack.contains(word))
+}
+
+/// `meta.json` audio.agents: the per-agent texts on success, or the recorded
+/// fallback reason when the agent chain failed and the keyword template
+/// stood in. One of the two arms is always present.
+fn agents_json(
+    agents: Option<&clients::AgentOutputs>,
+    fallback: Option<&str>,
+) -> serde_json::Value {
+    match agents {
+        Some(outputs) => serde_json::json!({
+            "harmony": outputs.harmony,
+            "melody": outputs.melody,
+            "rhythm": outputs.rhythm,
+            "production": outputs.production,
+        }),
+        None => serde_json::json!({
+            "fallback": fallback.unwrap_or("unknown error"),
+        }),
+    }
 }
 
 /// Named brief for the audio prompt: over three params, so they travel as one
