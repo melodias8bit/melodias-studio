@@ -1,6 +1,8 @@
 # 0004 · Separated music responsibilities: multi-agent composition over ACE-Step
 
-Status: implemented. Track A (four agents plus orchestrator, `audio.agents` in `meta.json`) landed in #93; Track B phase 2 (typed `Composition`, theory validator, CPU synth, `melodias compose`) landed in #95; Track B phase 3 (pipeline wiring: `work/composition.json`, synth guide as the ACE-Step reference, `audio.composition` in `meta.json`) lands with this RFC's implementation in #96. Phase 4 (curated knowledge base) stays out per its own condition: only if phases 1 to 3 justify it with usage data. Production validation (a full composed run to review, `AUD_VARIETY` against the history baseline) still needs GPU runs.
+Status: implemented.
+
+> Update 2026-12-08: Track A (four agents plus orchestrator, `audio.agents` in `meta.json`) landed in #93; Track B phase 2 (typed `Composition`, theory validator, CPU synth, `melodias compose`) landed in #95; Track B phase 3 (pipeline wiring: `work/composition.json`, synth guide as the ACE-Step reference, `audio.composition` in `meta.json`) landed in #96. Phase 4 (curated knowledge base) stays out per its own condition: only if phases 1 to 3 justify it with usage data. Production validation (a full composed run to review, `AUD_VARIETY` against the history baseline) still needs GPU runs.
 
 Date: 2026-11-28
 

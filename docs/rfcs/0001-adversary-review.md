@@ -1,6 +1,8 @@
 # Adversary review and video assembly
 
-Status: in progress. Phases 1, 2 and the cloud judge are implemented, and so is the assembly with ffmpeg and Remotion plus the deterministic assembly preset. The pipeline renders with Remotion by default; ffmpeg is the explicit fast path. The local hard gates are implemented as a first set (type, blank, text, duration, peak, leading silence, decode); palette distance, band balance, stable tempo and vocal detection stay unmeasured. The deterministic retry loop is specified in RFC 0002 and implemented. The judge preselects the pair and the TUI keeps the manual override.
+Status: partly implemented.
+
+> Update 2026-12-08: phases 1 and 2 (candidate pools, hard gates, local metrics), the cloud judge with the five editorial axes, the deterministic retry loop and video assembly (Remotion default, ffmpeg fast path, deterministic preset) are implemented. Gates grew past the first set (`GATE_BAND`, `GATE_RAMP`). Still open: CLIP/CLAP critics, bar-aligned splicing, stable-tempo and vocal gates, and `REVIEW_ROUNDS`/`REVIEW_THRESHOLD` as specified (the bounded loop shipped as `SCORE_ROUNDS`, see 0002).
 
 ## Why
 
@@ -54,9 +56,9 @@ The pools run sequentially because a single GPU cannot hold the image model and 
 ## Candidate pools
 
 - `CANDIDATES`, default 3, for both pools. Implemented.
-- Every candidate keeps its seed and parameters in `manifest.json`.
+- Every candidate keeps its seed and parameters in `meta.json`.
 - Image seeds and steps are sent through `sd_cpp_extra_args`; the same seed and steps reproduce the image.
-- The TUI pauses on a review screen and the chosen pair drives the final take. The headless mode picks the first candidate.
+- The TUI pauses on a review screen and the chosen pair drives the final take. The headless mode accepts the judge suggestion, or the best-scored pair when the judge is off.
 - The candidate data lives in `meta.json`.
 - Each pool loads its model once and generates all candidates before unloading it.
 - Candidates are not regenerated at full steps; the same parameters are used for the whole pool.
@@ -93,11 +95,7 @@ Merging is a later experiment: choose the best intro, body and outro only when t
 
 ## Iteration policy
 
-- `REVIEW_ROUNDS`, default 2.
-- `REVIEW_THRESHOLD`, for example 0.75 on a normalized score.
-- Each round regenerates only the modality below the threshold.
-- Rejected candidates are deleted, but their scores stay in the manifest.
-- When the rounds run out, take the best candidate, mark it as accepted by limit, and continue. The run never loops forever.
+`REVIEW_ROUNDS` and `REVIEW_THRESHOLD` were never built as specified. The bounded loop shipped as `SCORE_ROUNDS` (see 0002): each round regenerates only the weak side, the pool keeps every candidate up to nine per side, and the run ends `accepted_by_limit` with a reason when the budget runs out instead of looping forever.
 
 ## Cloud judge
 
@@ -244,8 +242,7 @@ AUDIO_STEPS=32
 AUDIO_DRAFT_STEPS=16
 AUDIO_DRAFT_SEC=60
 AUDIO_DRAFT_SAMPLER=euler
-REVIEW_ROUNDS=2
-REVIEW_THRESHOLD=0.75
+SCORE_ROUNDS=2
 JUDGE_ENABLED=false
 JUDGE_PERCEPTION_MODEL=nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
 JUDGE_REASONER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
