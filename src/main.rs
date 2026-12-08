@@ -3,6 +3,7 @@ mod assembly;
 mod backfill;
 mod banner;
 mod clients;
+mod compose;
 mod config;
 mod dashboard;
 mod export;
@@ -30,7 +31,8 @@ use pipeline::{Msg, State};
 
 const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe>     (headless, with a timbre reference)\n       melodias <vibe> [--no-reference] (headless, vibe-only)\n       melodias --headless <vibe> [--no-reference] (headless, even for a command word)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
        melodias backfill [dir]   (score finished runs into the history database)\n       melodias dashboard        (local read-only charts over the database)
-       melodias export <runs-csv> <out-dir> (static overview from history CSV, no server)\n       melodias render <dir>     (produced video with Remotion)\n       melodias video <dir>      (fast video with ffmpeg)\n       melodias short <dir>      (vertical cut + captions with ffmpeg)\n       melodias refs fetch       (fill the reference library from a source)\n       melodias refs import      (import files or packs into the library)\n       melodias refs generate    (generate reference images with sd-server)";
+       melodias export <runs-csv> <out-dir> (static overview from history CSV, no server)\n       melodias render <dir>     (produced video with Remotion)\n       melodias video <dir>      (fast video with ffmpeg)\n       melodias short <dir>      (vertical cut + captions with ffmpeg)
+       melodias compose <prompt> [--bars 16] (validated symbolic loop, no GPU)\n       melodias refs fetch       (fill the reference library from a source)\n       melodias refs import      (import files or packs into the library)\n       melodias refs generate    (generate reference images with sd-server)";
 
 fn main() -> io::Result<()> {
     let cfg = config::Config::from_env();
@@ -75,6 +77,10 @@ fn main() -> io::Result<()> {
         }
         if args.first().is_some_and(|arg| arg == "short") {
             return run_short(cfg, &args);
+        }
+        if args.first().is_some_and(|arg| arg == "compose") {
+            return compose::run_compose(&cfg, &args[1..])
+                .map_err(|error| io::Error::other(format!("{error:#}")));
         }
         if args.first().is_some_and(|arg| arg == "refs") {
             return run_refs(cfg, &args);

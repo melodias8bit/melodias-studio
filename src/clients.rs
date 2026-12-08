@@ -283,7 +283,8 @@ fn agent_call(cfg: &Config, system: &str, user: &str, max_tokens: u32) -> Result
 /// One chat completion against the local LLM. Same thinking-model guard as
 /// the other local calls: the tokens are for the answer, not for
 /// reasoning_content. An empty reply is an error so the caller can repair.
-fn chat(
+/// `pub(crate)` so the Track B builder reuses the same session shape.
+pub(crate) fn chat(
     cfg: &Config,
     system: &str,
     user: &str,

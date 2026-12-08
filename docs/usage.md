@@ -140,6 +140,19 @@ The image side is palette, contrast at 168 px, text, glow and saturation. The au
 
 The text check uses `tesseract`. Without it, `IMG_TEXT` is skipped and the image side is renormalized over the remaining metrics.
 
+### Symbolic compose
+
+`melodias compose` renders a validated symbolic loop with the CPU synth, no GPU and no network beyond the optional LLM call. It writes `composition.json` (the typed score), `composition.mid`, `audio.wav`, `work/validation.json` and `meta.json`, then masters through the channel loudnorm chain when ffmpeg answers:
+
+```bash
+melodias compose "haunted music box waltz" --bars 16
+melodias compose --from work/composition.json --out output/fixed-take
+# or
+make compose PROMPT="haunted music box waltz" BARS=16
+```
+
+Three modes: `--from` renders a hand-written file as is; a prompt with a reachable llama-server runs the Track A agents plus one structured call that must validate (at most two repairs, then the command fails with the findings); a prompt without a model falls back to the deterministic template (minor 3/4 waltz for calm vibes, driving minor 4/4 otherwise). Every mode validates before rendering, so a file that breaks a theory rule never reaches the synth.
+
 ### Retry loop
 
 The run scores the pool before the review and, when a side misses, regenerates only that side with a patched prompt. The patch is versioned data in `src/prompts/retry_patches.toml` (see `docs/configuration.md` for the prompts layout): `IMG_PALETTE` appends the limited-palette text, `IMG_GLOW` adds the neon negative and the natural-eye positive, and the audio codes append the chiptune, build or continuity text. Every image candidate is post-quantized to `IMAGE_COLORS` unique colors right after generation, so the scored pixels are the shipped pixel art.

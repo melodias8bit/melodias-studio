@@ -1,5 +1,5 @@
 # Substring list switching a vibe to the calm arrangement template. relax covers relaxing, sleep covers sleepy.
-version = 1
+version = 2
 description = "Substring list switching a vibe to the calm arrangement template. relax covers relaxing, sleep covers sleepy."
 date = "2026-12-08"
 
@@ -8,6 +8,6 @@ date = "2026-12-08"
 # instead of the driving default.
 words = [
   "ambient", "calm", "chill", "cozy", "dreamy", "gentle", "lullaby",
-  "mellow", "pastoral", "peaceful", "quiet", "relax", "serene", "sleep",
-  "slow", "soft", "tranquil",
+  "mellow", "music box", "pastoral", "peaceful", "quiet", "relax",
+  "serene", "sleep", "slow", "soft", "tranquil", "waltz",
 ]
