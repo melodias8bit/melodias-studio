@@ -156,34 +156,10 @@ pub fn run(cfg: &Config, options: Options) -> Result<()> {
 
 fn build_prompt(concept: &str, style: &str) -> String {
     format!(
-        "{}, {}, limited palette, hard edges, flat shading, no text, no watermark",
-        scene(concept),
-        style
+        "{}, {style}, {}",
+        crate::prompts::ref_scene(concept),
+        crate::prompts::ref_suffix()
     )
-}
-
-fn scene(concept: &str) -> String {
-    match concept {
-        "battle" => "a JRPG battlefield at dusk, two armored knights facing each other".to_string(),
-        "forest" => "a JRPG forest clearing with tall trees and a mossy path".to_string(),
-        "castle" => "a medieval castle on a hill with banners and stone towers".to_string(),
-        "jrpg" => "a JRPG town square with shops, a fountain and villagers".to_string(),
-        "boss" => "a JRPG boss arena with a giant demon silhouette and torches".to_string(),
-        "dungeon" => "a dungeon corridor with stone walls, torches and chains".to_string(),
-        "cave" => "a crystal cave with glowing blue crystals and stalactites".to_string(),
-        "village" => "a fantasy village with cottages, a well and a dirt road".to_string(),
-        "desert" => "a desert with dunes, cacti and half-buried ruins".to_string(),
-        "snow" => "a snowy mountain pass with pine trees and falling snow".to_string(),
-        "volcano" => "a volcano with lava rivers, ash clouds and black rocks".to_string(),
-        "space" => "a space scene with stars, a nebula and a nearby planet".to_string(),
-        "sky" => "a sky with clouds, floating islands and a sunset".to_string(),
-        "underwater" => "an underwater reef with coral, bubbles and blue light".to_string(),
-        "swamp" => "a swamp with twisted trees, murky water and fireflies".to_string(),
-        "graveyard" => "a graveyard at night with tombstones, dead trees and fog".to_string(),
-        "temple" => "an ancient temple with stone pillars, vines and golden light".to_string(),
-        "city" => "a city street at night with neon signs and rain".to_string(),
-        other => format!("a {other} scene"),
-    }
 }
 
 fn random_seed(index: usize) -> u32 {

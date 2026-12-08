@@ -1,0 +1,28 @@
+# Scene per reference-library concept, used by `melodias refs generate`.
+version = 1
+description = "Scene per reference-library concept, used by `melodias refs generate`."
+date = "2026-12-08"
+
+# Scene per reference-library concept, used by `melodias refs generate`.
+# `suffix` is appended with the configured image style.
+suffix = "{{scene}}, {{style}}, limited palette, hard edges, flat shading, no text, no watermark"
+
+[scene]
+battle = "a JRPG battlefield at dusk, two armored knights facing each other"
+forest = "a JRPG forest clearing with tall trees and a mossy path"
+castle = "a medieval castle on a hill with banners and stone towers"
+jrpg = "a JRPG town square with shops, a fountain and villagers"
+boss = "a JRPG boss arena with a giant demon silhouette and torches"
+dungeon = "a dungeon corridor with stone walls, torches and chains"
+cave = "a crystal cave with glowing blue crystals and stalactites"
+village = "a fantasy village with cottages, a well and a dirt road"
+desert = "a desert with dunes, cacti and half-buried ruins"
+snow = "a snowy mountain pass with pine trees and falling snow"
+volcano = "a volcano with lava rivers, ash clouds and black rocks"
+space = "a space scene with stars, a nebula and a nearby planet"
+sky = "a sky with clouds, floating islands and a sunset"
+underwater = "an underwater reef with coral, bubbles and blue light"
+swamp = "a swamp with twisted trees, murky water and fireflies"
+graveyard = "a graveyard at night with tombstones, dead trees and fog"
+temple = "an ancient temple with stone pillars, vines and golden light"
+city = "a city street at night with neon signs and rain"

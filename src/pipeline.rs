@@ -7,8 +7,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 
 use crate::{
-    assembly, clients, config::Config, history, judge, media, references, retry, score, video,
-    youtube,
+    assembly, clients, config::Config, history, judge, media, prompts, references, retry, score,
+    video, youtube,
 };
 
 pub const STAGES: [&str; 11] = [
@@ -633,6 +633,7 @@ fn run(
             "slug": slug,
             "source_url": source_url_value(&plan),
             "vibe": vibe,
+            "prompts": prompts::prompt_versions_json(),
             "image_prompt": &image_prompt.positive,
             "seed": selected_audio.seed,
             "image": {
@@ -808,6 +809,14 @@ fn generate_images(round: ImageRound<'_>) -> Result<Vec<Scored>> {
         )?;
         let path = round.dir.join(format!("image-{:02}.png", position + 1));
         std::fs::write(&path, &bytes).context("saving an image candidate")?;
+        if round.cfg.image_colors > 0
+            && let Err(error) = media::quantize_png(&path, round.cfg.image_colors)
+        {
+            log(
+                round.tx,
+                format!("warning: keeping the full-color candidate: {error:#}"),
+            );
+        }
         let (width, height) = media::png_size(&path)?;
         if (width, height) != (round.cfg.width, round.cfg.height) {
             log(
@@ -1303,18 +1312,15 @@ pub fn slugify(text: &str) -> String {
     }
 }
 
-/// Words that switch the arrangement to the calm variant. The vibe carries the
-/// mood, so a chill brief must not get the driving drums and
-/// maximum-intensity climax of the default arrangement. Substring match on
-/// purpose: relax covers relaxing, sleep covers sleepy.
-const CALM_WORDS: &[&str] = &[
-    "ambient", "calm", "chill", "cozy", "dreamy", "gentle", "lullaby", "mellow", "pastoral",
-    "peaceful", "quiet", "relax", "serene", "sleep", "slow", "soft", "tranquil",
-];
-
+/// Words that switch the arrangement to the calm variant live in
+/// `src/prompts/calm_words.toml`. The vibe carries the mood, so a chill brief
+/// must not get the driving drums and maximum-intensity climax of the
+/// default arrangement.
 fn vibe_is_calm(vibe: &str) -> bool {
     let haystack = vibe.to_ascii_lowercase();
-    CALM_WORDS.iter().any(|word| haystack.contains(word))
+    prompts::calm_words()
+        .iter()
+        .any(|word| haystack.contains(word))
 }
 
 /// Named brief for the audio prompt: over three params, so they travel as one
@@ -1336,107 +1342,9 @@ pub struct AudioBrief<'a> {
 /// unless the run needs it. Instrumental only, always.
 fn keyword_template(vibe: &str, style: &str) -> String {
     if vibe_is_calm(vibe) {
-        format!(
-            "STYLE\n\
-         Instrumental {style} music in the world of {vibe}: a tender, soothing piece \
-         with a soft musical identity and a calm, breathing flow, composed as a continuous \
-         gentle journey rather than a conventional pop song. Instrumental only. No vocals. An \
-         original composition with its own melodies, riffs, chord progressions and musical \
-         identity.\n\n\
-         TEMPO AND RHYTHM\n\
-         A slow tempo and relaxed meter that fit the mood of {vibe}, with a soft, unhurried \
-         pulse throughout the composition. Light, rounded percussion with gentle taps, soft \
-         shaker textures and warm low pulses, never a driving kick. The rhythm should feel \
-         loose, breathing and full of calm.\n\n\
-         LEAD\n\
-         One expressive lead voice as the primary melodic instrument, with a soft, warm tone, \
-         gentle sustain and lyrical phrasing. Build the musical identity around a simple, \
-         memorable melodic motif with delicate variations and tender call-and-response phrases. \
-         Soft, expressive and unmistakably melodic, with occasional harmonized lines and gentle \
-         echoes between phrases.\n\n\
-         RHYTHM SECTION\n\
-         A soft, warm bass foundation with long sustained notes that loosely follow the gentle \
-         pulse, cradling the low end without driving it. Rhythmic chords alternate between \
-         sustained harmonic support and slow, rocking patterns.\n\n\
-         LAYERS\n\
-         Supporting orchestral and synthesizer layers that reinforce the atmosphere without \
-         overpowering the lead: warm pads, soft bell-like tones and airy keys, with gentle \
-         melodic responses, slow swells and dreamy accents.\n\n\
-         HARMONY\n\
-         Soft melodic hooks, gentle harmonic movement, mild tension and a warm, comforting \
-         resolution, balancing the emotions of {vibe} with tender, expressive melodies. Simple \
-         motifs, flowing sequences and carefully placed harmonic changes.\n\n\
-         ARRANGEMENT\n\
-         Introduce the central motif early over near-silence. Slowly add delicate layers and \
-         vary the material so it never turns monotonous. Contrast slightly fuller passages \
-         against sparse, intimate ones, with soft swells and unhurried transitions.\n\n\
-         PRODUCTION\n\
-         Professional-quality modern soundtrack production: clear separation between instruments, \
-         soft percussion, warm low end, articulate lead, wide stereo imaging and controlled, \
-         detailed layering. Tasteful room ambience and gentle reverb for depth and calm. A \
-         polished, intimate, mellow sound.\n\n\
-         STRUCTURE\n\
-         [Intro] A short, quiet opening with a sparse melodic motif and immediate calm. \
-         [Theme A] The central melodic motif over the gentle pulse, establishing the identity. \
-         [Theme A variation] The motif repeated with soft harmonies and more delicate variations. \
-         [Theme B] A contrasting passage with different harmony and slightly deeper feeling. \
-         [Development] The main ideas gently developed through flowing variations and layered \
-         harmonies. [Break] A near-silent passage for contrast and rest, keeping the calm. \
-         [Climax] The main motif back at its warmest and fullest, still gentle. [Finale] A soft, \
-         memorable conclusion that resolves into stillness. [End]"
-        )
+        prompts::audio_template_calm(style, vibe)
     } else {
-        format!(
-            "STYLE\n\
-         Instrumental {style} music in the world of {vibe}: an engaging, emotionally charged piece \
-         with a strong musical identity and constant forward momentum, composed as a continuous \
-         musical journey rather than a conventional pop song. Instrumental only. No vocals. An \
-         original composition with its own melodies, riffs, chord progressions and musical \
-         identity.\n\n\
-         TEMPO AND RHYTHM\n\
-         A clear tempo and meter that fit the mood of {vibe}, with a driving rhythmic pulse \
-         throughout the composition. Tight, punchy drums with powerful kick drum patterns, sharp \
-         snare hits, energetic cymbal crashes and active hi-hat work. The rhythm should feel \
-         precise, propulsive and full of momentum.\n\n\
-         LEAD\n\
-         One expressive lead voice as the primary melodic instrument, with a bright, defined tone, \
-         strong sustain and articulate phrasing. Build the musical identity around a memorable, \
-         repetitive melodic motif with variations, call-and-response phrases and increasingly \
-         elaborate development. Confident, expressive and unmistakably melodic, with occasional \
-         harmonized lines, layered counterpoint and short fills between phrases.\n\n\
-         RHYTHM SECTION\n\
-         A powerful bass foundation tightly locked to the kick drum, driving the low end with an \
-         active line that reinforces the rhythmic patterns while adding occasional melodic \
-         movement. Rhythmic chords alternate between sustained harmonic support and fast, \
-         repetitive patterns.\n\n\
-         LAYERS\n\
-         Supporting orchestral and synthesizer layers that reinforce the atmosphere without \
-         overpowering the lead: dramatic strings, brass-like accents, stabs and atmospheric keys, \
-         with short melodic responses, dramatic transitions and cinematic accents.\n\n\
-         HARMONY\n\
-         Strong melodic hooks, dramatic harmonic movement, tension and triumphant resolution, \
-         balancing the emotions of {vibe} with memorable, expressive melodies. Strong motifs, \
-         energetic sequences and carefully placed harmonic changes.\n\n\
-         ARRANGEMENT\n\
-         Introduce the central motif early. Gradually add layers, increase complexity and vary the \
-         material so it never turns monotonous. Contrast reduced passages against powerful \
-         full-band returns, with dramatic transitions, fills and tightly synchronized accents.\n\n\
-         PRODUCTION\n\
-         Professional-quality modern soundtrack production: clear separation between instruments, \
-         punchy drums, tight low end, articulate lead, wide stereo imaging and controlled, detailed \
-         layering. Tasteful room ambience and moderate reverb for depth without losing clarity or \
-         rhythmic precision. A polished, energetic, full-band sound.\n\n\
-         STRUCTURE\n\
-         [Intro] A short, energetic opening with a recognizable rhythmic motif and immediate \
-         momentum. [Theme A] The central melodic motif over the driving rhythm section, \
-         establishing the identity. [Theme A variation] The motif repeated with harmonies, accents \
-         and more elaborate variations. [Theme B] A contrasting passage with different harmony, \
-         more tension and more expressive phrasing. [Development] The main ideas developed through \
-         faster runs, rhythmic variations and layered harmonies. [Break] Briefly reduced \
-         instrumentation for contrast and anticipation, keeping the rhythmic identity. [Climax] The \
-         main motif back with the full band at maximum intensity. [Finale] A powerful, memorable \
-         conclusion with a decisive resolution. [End]"
-        )
+        prompts::audio_template_driving(style, vibe)
     }
 }
 
@@ -1451,13 +1359,7 @@ pub fn compose_audio_prompt(brief: AudioBrief<'_>) -> String {
         Some(text) => text.trim().to_string(),
         None => keyword_template(vibe, style),
     };
-    let base = format!("{vibe}, {style} instrumental track.\n\n{body}");
-    let detail = detail.trim();
-    if detail.is_empty() {
-        base
-    } else {
-        format!("{base}\n\nDETAIL\n{detail}")
-    }
+    prompts::audio_wrapper(vibe, style, &body, Some(detail))
 }
 
 #[cfg(test)]

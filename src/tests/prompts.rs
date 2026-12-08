@@ -1,0 +1,107 @@
+use super::*;
+use std::collections::HashSet;
+
+#[test]
+fn every_prompt_family_has_a_versioned_source_file() {
+    let names: HashSet<&str> = PROMPT_FILES.iter().map(|(name, _)| *name).collect();
+    assert!(
+        names.len() >= 11,
+        "a prompt family lost its file: {names:?}"
+    );
+    for (name, file) in PROMPT_FILES {
+        let (version, body) = split_frontmatter(file);
+        assert!(version >= 1, "{name} has no version");
+        assert!(!body.trim().is_empty(), "{name} has an empty body");
+    }
+}
+
+#[test]
+fn placeholders_fill_without_leftovers() {
+    let rendered = image_system("8-bit pixel art", "one anime character in a scene");
+    assert!(rendered.contains("8-bit pixel art"));
+    assert!(rendered.contains("one anime character in a scene"));
+    assert!(!rendered.contains("{{"));
+
+    let rendered = audio_wrapper(
+        "epic finale",
+        "8-bit chiptune",
+        "LOUD MOTIF",
+        Some("117 BPM"),
+    );
+    assert!(rendered.starts_with("epic finale, 8-bit chiptune instrumental track."));
+    assert!(rendered.contains("DETAIL\n117 BPM"));
+    assert!(!rendered.contains("{{"));
+
+    let plain = audio_wrapper("epic finale", "8-bit chiptune", "LOUD MOTIF", Some("   "));
+    assert!(!plain.contains("DETAIL"));
+    assert!(plain.ends_with("LOUD MOTIF"));
+}
+
+#[test]
+fn judge_templates_keep_their_json_shapes() {
+    let review = judge_review("epic finale", 3, 3, "");
+    assert!(review.contains("Brief: epic finale"));
+    assert!(review.contains("\"must_fix\""));
+    let reasoner = judge_reasoner("epic finale", "{\"best\":{}}", "");
+    assert!(reasoner.contains("final judge"));
+    assert!(reasoner.contains("\"verdict\":\"approve\""));
+}
+
+#[test]
+fn retry_table_matches_the_hardcoded_vocabulary() {
+    let patches = retry_patches();
+    assert!(!patches.is_empty());
+    let mut keys = HashSet::new();
+    for patch in patches {
+        assert!(!patch.key.is_empty());
+        assert!(keys.insert(patch.key), "duplicate patch key: {}", patch.key);
+        assert!(!patch.codes.is_empty());
+    }
+    for code in [
+        "IMG_PALETTE",
+        "IMG_CONTRAST",
+        "IMG_GLOW",
+        "IMG_TEXT",
+        "AUD_HIGHS",
+        "AUD_CENTROID",
+        "AUD_BUILD",
+        "AUD_SILENCE",
+        "AUD_REPEAT",
+        "AUD_VARIETY",
+    ] {
+        assert!(
+            patches.iter().any(|patch| patch.codes.contains(&code)),
+            "{code} has no patch"
+        );
+    }
+}
+
+#[test]
+fn calm_words_and_scenes_cover_the_known_vocabulary() {
+    let calm = calm_words();
+    assert!(calm.contains(&"chill"));
+    assert!(calm.contains(&"lullaby"));
+    assert_eq!(ref_scene("volcano"), super::ref_scenes()["volcano"]);
+    assert!(ref_scene("volcano").contains("lava"));
+    assert_eq!(ref_scene("lighthouse"), "a lighthouse scene");
+}
+
+#[test]
+fn shorts_config_parses_with_sane_defaults() {
+    let shorts = shorts();
+    assert!(shorts.caption.contains("{{title}}"));
+    assert!(shorts.caption.contains("{{tags}}"));
+    assert_eq!(shorts.max_hashtags, 5);
+    assert!(shorts.fallback_hashtags.contains(&"#chiptune".to_string()));
+}
+
+#[test]
+fn versions_cover_every_family() {
+    let versions = prompt_versions_json();
+    let map = versions.as_object().unwrap();
+    assert!(map.len() >= 15, "a prompt family lost its version: {map:?}");
+    for (name, version) in map {
+        let text = version.as_str().unwrap();
+        assert!(text.starts_with('v'), "{name} version is not vN: {text}");
+    }
+}

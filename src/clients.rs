@@ -6,6 +6,7 @@ use base64::Engine;
 use serde_json::json;
 
 use crate::config::Config;
+use crate::prompts;
 
 fn short_client() -> Result<reqwest::blocking::Client> {
     reqwest::blocking::Client::builder()
@@ -85,19 +86,35 @@ fn wait(name: &str, timeout: Duration, probe: impl Fn() -> Result<()>) -> Result
     }
 }
 
+/// Cast options used when `IMAGE_COMPOSITION` is `auto`. The draw is per run,
+/// so a channel gets single-character portraits, duos, groups and landscapes
+/// over time instead of the same framing every thumbnail.
+pub const IMAGE_COMPOSITIONS: &[&str] = &[
+    "one anime character in a scene",
+    "two anime characters in a scene",
+    "a small group of anime characters in a scene",
+    "a scenic landscape with no characters",
+];
+
+/// Resolves the composition sent to the thumbnail prompt. `auto` (or empty)
+/// picks one entry at random per run; any other text is sent verbatim so a run
+/// can force its framing.
+pub fn image_composition_value(configured: &str) -> String {
+    let trimmed = configured.trim();
+    if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("auto") {
+        return trimmed.to_string();
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as usize)
+        .unwrap_or(0);
+    IMAGE_COMPOSITIONS[nanos % IMAGE_COMPOSITIONS.len()].to_string()
+}
+
 pub fn ask_image_prompt(cfg: &Config, vibe: &str) -> Result<String> {
     let url = format!("{}/v1/chat/completions", cfg.llm_url.trim_end_matches('/'));
-    let system = format!(
-        "You write prompts for a text-to-image model. Reply with a single paragraph of 120 to 180 \
-words, in English, no quotes, no explanation, no headers. Describe a 16:9 YouTube thumbnail \
-in {} style, covering in order: composition (one anime character in a scene, readable at \
-small size), the character (pose, outfit, expression, natural eyes with a visible iris and \
-pupil; never glowing, neon or empty eyes), the background (detailed, layered, nostalgic \
-cozy mood), and palette and light (limited palette, clear key light, rim light, contrast \
-that reads on dark mode). Never mention audio, BPM, tempo, music, songs, text or \
-watermarks.",
-        cfg.image_style
-    );
+    let composition = image_composition_value(&cfg.image_composition);
+    let system = prompts::image_system(&cfg.image_style, &composition);
     let user =
         format!("Thumbnail concept, keep the scene but adapt the palette and props to it: {vibe}");
     let body = json!({
@@ -174,16 +191,7 @@ pub const AUDIO_SECTIONS: &[&str] = &[
 /// the musical content, never the channel constraints.
 pub fn ask_audio_arrangement(cfg: &Config, vibe: &str) -> Result<String> {
     let url = format!("{}/v1/chat/completions", cfg.llm_url.trim_end_matches('/'));
-    let system = format!(
-        "You write the musical arrangement for an instrumental {style} track. Reply in English \
-        with exactly these 8 section headers in order, each followed by one short paragraph of \
-        30 to 60 words: TEMPO AND RHYTHM, LEAD, RHYTHM SECTION, LAYERS, HARMONY, ARRANGEMENT, \
-        PRODUCTION, STRUCTURE. The music must fit the given vibe with that vibe's own tempo, \
-        dynamics and mood: a calm brief gets slow tempos and a soft peak, an epic brief gets \
-        driving drums and a big climax. Instrumental only, never vocals. Never mention audio \
-        formats, text, watermarks or video.",
-        style = cfg.audio_style
-    );
+    let system = prompts::audio_arrangement(&cfg.audio_style);
     let body = json!({
         "model": cfg.llm_model,
         "temperature": 0.7,
@@ -247,7 +255,7 @@ pub fn ask_youtube(cfg: &Config, vibe: &str) -> Result<crate::youtube::Draft> {
         // the JSON answer instead of reasoning_content.
         "chat_template_kwargs": {"enable_thinking": false},
         "messages": [
-            {"role": "system", "content": crate::youtube::SYSTEM},
+            {"role": "system", "content": crate::youtube::system()},
             {"role": "user", "content": crate::youtube::user_prompt(vibe)}
         ]
     });

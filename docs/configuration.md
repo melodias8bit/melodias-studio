@@ -26,6 +26,8 @@ cp config.example.toml ~/.config/melodias-studio/config.toml
 | `AUDIO_STYLE` | `8-bit chiptune` | fixed medium added to every audio prompt |
 | `AUDIO_DETAIL` | empty | run-specific extras (BPM, instruments) appended verbatim to the audio prompt |
 | `IMAGE_STYLE` | `8-bit pixel art` | style pinned in the image prompt system message |
+| `IMAGE_COMPOSITION` | `auto` | cast framing; `auto` draws single, duo, group or landscape per run, any other text is sent verbatim |
+| `IMAGE_COLORS` | `256` | unique colors per thumbnail after the ImageMagick post-quantize; `0` keeps the full-color render |
 | `IMAGE_MODEL` | `MOSS-Image-SFT-UD-Q4_K_XL` | image model label in the YouTube description |
 | `CREATIVE_MODEL` | `Qwen3-4B-Instruct-2507` | LLM model label in the YouTube description |
 | `IMAGE_NEGATIVE_PROMPT` | `glowing eyes, neon eyes, empty eyes, oversaturated eyes, text, watermark, signature, extra fingers, deformed hands` | negative prompt sent to sd-server |
@@ -89,7 +91,7 @@ Go includes $30 of Argon usage per month ($120 on Go Plus), so the default 3 + 3
 
 A run costs about $0.03 of the allowance for 20 to 30 s of judge time, next to roughly 36 minutes of GPU work.
 
-The channel medium is a hard rule: the audio prompt always gets `AUDIO_STYLE`, even when the vibe does not mention it, and the image system message always pins `IMAGE_STYLE`. The vibe adds mood and references, not the medium. The LLM writes the arrangement content from the vibe in the same loaded session as the thumbnail prompt, under the fixed section skeleton; when that call fails, the local keyword template stands in (calm words like `chill`, `lullaby` or `peaceful` switch to a slow arrangement, anything else keeps the driving default). `compose_audio_prompt` wraps the vibe with the full arrangement arc (motif first, development, dynamic break, climactic return, decisive ending) and the production bar, so a short vibe still gets a detailed prompt, and the detailed `AUDIO_NEGATIVE_PROMPT` goes on every audio request, reference or not.
+The channel medium is a hard rule: the audio prompt always gets `AUDIO_STYLE`, even when the vibe does not mention it, and the image system message always pins `IMAGE_STYLE` with a cast framing from `IMAGE_COMPOSITION` (`auto` by default). The vibe adds mood and references, not the medium. The LLM writes the arrangement content from the vibe in the same loaded session as the thumbnail prompt, under the fixed section skeleton; when that call fails, the local keyword template stands in (calm words like `chill`, `lullaby` or `peaceful` switch to a slow arrangement, anything else keeps the driving default). `compose_audio_prompt` wraps the vibe with the full arrangement arc (motif first, development, dynamic break, climactic return, decisive ending) and the production bar, so a short vibe still gets a detailed prompt, and the detailed `AUDIO_NEGATIVE_PROMPT` goes on every audio request, reference or not.
 
 `AUDIO_REFERENCE` replaces the window taken from the source video as the ACE-Step reference. Point it at a WAV you already have, for example a ChipForge render, a Wario Synth export or a MIDI-driven chip bounce. The file is normalized to 48 kHz stereo PCM and cut to `REFERENCE_SEC`, then pushed to the GPU host like the normal reference. The rest of the pipeline is unchanged, so the score and the retry rounds still apply. When both `AUDIO_REFERENCE` and a URL are set, the file wins: the URL is logged as ignored and `meta.json` stores `"source_url": null`, because no source was downloaded. Without a URL and without this key, a run is vibe-only: stages 4 to 6 are skipped, the ACE-Step request omits `reference_audio`, and `meta.json` stores `"audio": {"reference": "none"}`. `melodias '<vibe>' --no-reference` forces that path even when `AUDIO_REFERENCE` is set.
 
@@ -208,6 +210,33 @@ The judge receives the deterministic findings and returns `must_fix` codes in `v
 `melodias dashboard` serves a read-only page over the same file at `http://127.0.0.1:7373/`. It binds localhost only, opens the database for reading and polls it once a minute, so new runs appear without a reload. `--port` changes the address and `--limit` the run window (200 by default). The page is a Rust binary plus static files in `dashboard/`; there is no Node and no build step.
 
 The run detail reads the stored documents next to the database: `meta.json`, `work/score.json` and `work/judge/verdict.json`, plus every image, audio and video under the run directory. The server finds the directory by slug under `OUT_DIR`, serves the files itself only inside that directory and supports HTTP byte ranges for the video. It never writes to the run directory.
+
+## Prompts
+
+Every fixed text the pipeline sends to a model or pastes into an artifact lives in `src/prompts/`, one file per prompt family, always the same path. The version travels in the frontmatter, so iterating on wording means editing the body and bumping `version`, never renaming files:
+
+```md
+---
+name: image_system
+version: 2
+description: What this prompt does.
+date: 2026-12-08
+---
+
+Prompt body with {{placeholders}}...
+```
+
+TOML files (`shorts.toml`, `retry_patches.toml`, `ref_scenes.toml`, `calm_words.toml`) carry the same metadata as `version`, `description` and `date` keys. Placeholders look like `{{name}}` and are filled by `src/prompts.rs` with plain string replacement, no template engine. The files are embedded at compile time, so the binary carries the exact text it ran with.
+
+Each run records the versions it used in `meta.json` under `prompts`, next to the vibe and the seeds. The history write copies the whole `meta.json` into the database blob, so prompt iteration is measurable with a query:
+
+```sql
+select json_extract(config_json, '$.prompts.image_system'),
+       round(avg(technical), 1), count(*)
+from runs group by 1;
+```
+
+To add a prompt family: add the file under `src/prompts/`, expose a constructor in `src/prompts.rs`, list it in `prompt_versions_json`, and cover it in `src/tests/prompts.rs`. To change the wording of an existing one: edit the body, bump `version`, run `make check`. A version bump with no body change, or a body change with no version bump, is a bug: the database can no longer tell which runs used which wording.
 
 ## GPU lifecycle commands
 

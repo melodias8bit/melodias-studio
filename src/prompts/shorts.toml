@@ -1,0 +1,17 @@
+# Static copy for vertical cuts (no LLM): caption shape, per-platform headers and calls to action, discovery hashtags.
+version = 1
+description = "Static copy for vertical cuts (no LLM): caption shape, per-platform headers and calls to action, discovery hashtags."
+date = "2026-12-08"
+
+# Static copy for vertical cuts. No LLM is involved: hook title, one
+# context line from the vibe, a per-platform call to action and discovery
+# hashtags. {{title}}, {{context}}, {{cta}} and {{tags}} are filled by the
+# short command. max_hashtags caps the discovery tags per caption.
+caption = "{{title}}\n\n{{context}}\n{{cta}}\n\n{{tags}}"
+header_tiktok = "TikTok"
+header_shorts = "YouTube Shorts"
+header_reels = "Reels"
+cta_shorts = "Full track on the channel. 🎧"
+cta_default = "Full track on YouTube, link in bio. 🎧"
+max_hashtags = 5
+fallback_hashtags = ["#8bit", "#chiptune", "#pixelart", "#retrogaming", "#gamingmusic"]

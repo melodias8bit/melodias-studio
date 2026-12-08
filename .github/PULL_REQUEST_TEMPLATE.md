@@ -24,7 +24,6 @@ A clear and concise description of the changes in this PR.
 - [ ] Score, retry and judge (`src/score.rs`, `src/retry.rs`, `src/judge.rs`)
 - [ ] History and dashboard (`src/history.rs`, `src/dashboard.rs`, `dashboard/`)
 - [ ] Video assembly (`src/video.rs`, `video/`)
-- [ ] NES chip (`src/chip.rs`, `src/chip/`)
 - [ ] Reference library (`src/refs/`, `src/references.rs`)
 - [ ] Docs, RFCs, skills or CI
 

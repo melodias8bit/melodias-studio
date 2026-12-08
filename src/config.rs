@@ -31,6 +31,12 @@ pub struct Config {
     pub audio_detail: String,
     /// Fixed style for the thumbnail prompt, pinned in the system message.
     pub image_style: String,
+    /// Cast composition for the thumbnail prompt: `auto` picks one at random
+    /// per run, any other text is sent verbatim.
+    pub image_composition: String,
+    /// Unique colors per thumbnail candidate after the ImageMagick
+    /// post-quantize; `0` disables the step and keeps the full-color render.
+    pub image_colors: u32,
     /// Model labels for the YouTube copy; they are copy, not request parameters.
     pub image_model: String,
     pub creative_model: String,
@@ -150,6 +156,8 @@ impl Config {
             audio_style: pick(env("AUDIO_STYLE"), file.audio_style, "8-bit chiptune"),
             audio_detail: pick(env("AUDIO_DETAIL"), file.audio_detail, ""),
             image_style: pick(env("IMAGE_STYLE"), file.image_style, "8-bit pixel art"),
+            image_composition: pick(env("IMAGE_COMPOSITION"), file.image_composition, "auto"),
+            image_colors: pick_parsed(env("IMAGE_COLORS"), file.image_colors, 256),
             image_model: pick(
                 env("IMAGE_MODEL"),
                 file.image_model,
@@ -325,6 +333,8 @@ struct FileConfig {
     audio_style: Option<String>,
     audio_detail: Option<String>,
     image_style: Option<String>,
+    image_composition: Option<String>,
+    image_colors: Option<u32>,
     image_model: Option<String>,
     creative_model: Option<String>,
     image_negative_prompt: Option<String>,

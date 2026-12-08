@@ -22,16 +22,14 @@ const DEFAULT_HASHTAGS: [&str; 7] = [
 ];
 
 /// Shared by the local LLM and the cloud fallback (`--opencode`). The reply
-/// must be one JSON object so both paths can parse it the same way.
-pub const SYSTEM: &str = "You write YouTube metadata for a nostalgic 8-bit music channel. Reply \
-with ONE JSON object and nothing else. Use exactly these keys: \"title\" is a short, \
-evocative title of at most 70 characters, in English, with no quotes; \"intro\" is two \
-short paragraphs in English for the top of the description, warm and nostalgic, with \
-emojis allowed but no hashtags, links or lists; \"hashtags\" is an array of 6 to 8 \
-CamelCase hashtags without spaces, each starting with #.";
+/// must be one JSON object so both paths can parse the same way. Text lives
+/// in `src/prompts/youtube_system.md` and `src/prompts/youtube_user.md`.
+pub fn system() -> String {
+    crate::prompts::youtube_system()
+}
 
 pub fn user_prompt(vibe: &str) -> String {
-    format!("Vibe of the track and thumbnail: {}", vibe.trim())
+    crate::prompts::youtube_user(vibe)
 }
 
 /// Tool and model labels for the fixed part of the description. They are copy,
@@ -55,34 +53,10 @@ impl Default for Models<'_> {
 }
 
 fn about(models: &Models<'_>) -> String {
-    format!(
-        "✨ *About this project*
-
-This video is part of Melodías 8bit, a project exploring nostalgic gaming music, pixel art aesthetics, and AI-assisted creativity.
-
-Some of the creative process was powered by my own local AI setup:
-
-🖼️ *Visual generation*
-stable-diffusion.cpp · {}
-
-🎵 *Music generation*
-audio.cpp · {}
-
-🧠 *Creative assistance*
-llama.cpp · {}
-
-🛠️ *My local AI setup:*
-- https://github.com/jd-apprentice/jd-llm
-
-📂 *Project repository*
-- https://github.com/melodias8bit
-
-Thanks for listening! 💜
-
-If you enjoyed the vibes, consider subscribing for more nostalgic 8-bit music.",
+    crate::prompts::channel_about(
         models.image.trim(),
-        audio_label(models.audio),
-        models.creative.trim()
+        &audio_label(models.audio),
+        models.creative.trim(),
     )
 }
 
@@ -260,13 +234,7 @@ fn clean_hashtags(raw: &[String]) -> Vec<String> {
 }
 
 fn fallback_intro(vibe: &str) -> String {
-    format!(
-        "🌙 Welcome to a little corner of nostalgia.
-
-Take a break, put on your headphones, and let this {vibe} track set the mood. 🎮
-
-Imagine a quiet moment where pixelated worlds and 8-bit melodies meet. Whether you are gaming, studying, coding, working, or simply relaxing, let these sounds accompany your journey."
-    )
+    crate::prompts::youtube_fallback_intro(vibe)
 }
 
 /// Vertical-caption support for TikTok, YouTube Shorts and Reels. It is a
@@ -275,17 +243,9 @@ Imagine a quiet moment where pixelated worlds and 8-bit melodies meet. Whether y
 /// discovery hashtags. No LLM is involved.
 pub const SHORT_PLATFORMS: [&str; 3] = ["tiktok", "shorts", "reels"];
 
-const MAX_SHORT_HASHTAGS: usize = 5;
-
-const DEFAULT_SHORT_HASHTAGS: [&str; 5] = [
-    "#8bit",
-    "#chiptune",
-    "#pixelart",
-    "#retrogaming",
-    "#gamingmusic",
-];
-
-/// Builds the paste-ready caption for one vertical platform.
+/// Builds the paste-ready caption for one vertical platform. Shape and calls
+/// to action live in `src/prompts/shorts.toml`; only trimming, the context line
+/// and the tag fill stay in code.
 pub fn short_caption(title: &str, vibe: &str, hashtags: &[String], platform: &str) -> String {
     let title = title.trim();
     let title = if title.is_empty() {
@@ -294,20 +254,25 @@ pub fn short_caption(title: &str, vibe: &str, hashtags: &[String], platform: &st
         title
     };
     let tags = short_hashtags(hashtags);
-    format!(
-        "{title}\n\n{}\n{}\n\n{}",
-        short_context(vibe),
-        short_cta(platform),
-        tags.join(" ")
+    let shorts = crate::prompts::shorts();
+    crate::prompts::render(
+        &shorts.caption,
+        &[
+            ("title", title),
+            ("context", &short_context(vibe)),
+            ("cta", short_cta(platform)),
+            ("tags", &tags.join(" ")),
+        ],
     )
 }
 
 /// Human header for a `short.txt` section.
-pub fn short_header(platform: &str) -> &'static str {
+pub fn short_header(platform: &str) -> &str {
+    let shorts = crate::prompts::shorts();
     match platform {
-        "shorts" => "YouTube Shorts",
-        "reels" => "Reels",
-        _ => "TikTok",
+        "shorts" => &shorts.header_shorts,
+        "reels" => &shorts.header_reels,
+        _ => &shorts.header_tiktok,
     }
 }
 
@@ -331,14 +296,17 @@ fn short_context(vibe: &str) -> String {
     format!("{sentence}.")
 }
 
-fn short_cta(platform: &str) -> &'static str {
+fn short_cta(platform: &str) -> &str {
+    let shorts = crate::prompts::shorts();
     match platform {
-        "shorts" => "Full track on the channel. 🎧",
-        _ => "Full track on YouTube, link in bio. 🎧",
+        "shorts" => &shorts.cta_shorts,
+        _ => &shorts.cta_default,
     }
 }
 
 fn short_hashtags(hashtags: &[String]) -> Vec<String> {
+    let shorts = crate::prompts::shorts();
+    let max = shorts.max_hashtags;
     let mut tags: Vec<String> = Vec::new();
     for item in hashtags {
         let tag = item.trim();
@@ -354,12 +322,12 @@ fn short_hashtags(hashtags: &[String]) -> Vec<String> {
             continue;
         }
         tags.push(tag);
-        if tags.len() == MAX_SHORT_HASHTAGS {
+        if tags.len() == max {
             break;
         }
     }
-    for fallback in DEFAULT_SHORT_HASHTAGS {
-        if tags.len() >= MAX_SHORT_HASHTAGS {
+    for fallback in &shorts.fallback_hashtags {
+        if tags.len() >= max {
             break;
         }
         if !tags.iter().any(|seen| seen.eq_ignore_ascii_case(fallback)) {

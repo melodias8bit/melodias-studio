@@ -53,7 +53,7 @@ list from `STAGES.len()`, so do not hardcode the count outside the test assertio
 | --- | --- | --- |
 | 1 | Image prompt | Starts `llm_start_cmd`, waits for llama-server, asks for the thumbnail prompt, asks for the YouTube title, intro and hashtags in the same loaded session, keeps `image_negative_prompt` as the negative side |
 | 2 | Prepare image | Stops the LLM, starts `sd_start_cmd`, waits for sd-server |
-| 3 | Image pool | Generates `CANDIDATES` images, scores each one, runs the image retry rounds, keeps the grown pool |
+| 3 | Image pool | Generates `CANDIDATES` images, post-quantizes each to `IMAGE_COLORS` unique colors, scores each one, runs the image retry rounds, keeps the grown pool |
 | 4 | Download | `yt-dlp` downloads the source audio into `work/` (`Skipped` without a URL) |
 | 5 | Reference | Picks a window of the source, or normalizes `AUDIO_REFERENCE` when set (`Skipped` for vibe-only) |
 | 6 | Upload | Pushes the reference to the GPU host with `scp` and returns the remote path (`Skipped` for vibe-only) |
@@ -68,9 +68,9 @@ Everything else is stopped as soon as its consumer is done.
 
 ## Retry loop
 
-The retry table is fixed data in `src/retry.rs`, not a model. A finding code selects prompt text
+The retry table is fixed data in `src/prompts/retry_patches.toml` (versioned, loaded once by `src/prompts.rs`), not a model. A finding code selects prompt text
 that is appended before the next round. The caller owns the rounds, the budget and the
-generation.
+generation. All prompt text in the pipeline comes from versioned files in `src/prompts/`; the versions used land in `meta.json` under `prompts`, so wording changes are measurable against scores.
 
 - Budget per side: `cfg.score_rounds.min(IMAGE_ROUNDS)` with `IMAGE_ROUNDS = 2`, and
   `cfg.score_rounds.min(AUDIO_ROUNDS)` with `AUDIO_ROUNDS = 1`. `SCORE_ROUNDS` defaults to 2 and
@@ -118,7 +118,7 @@ output/<slug>/
 
 `meta.json` keys that other code depends on:
 
-- `slug`, `source_url`, `vibe`, `image_prompt`, `seed`
+- `slug`, `source_url`, `vibe`, `prompts`, `image_prompt`, `seed`
 - `image.size`, `image.steps`, `image.negative_prompt`, `image.candidates[]`, `image.selected`,
   `image.file`
 - `audio.model`, `audio.prompt`, `audio.negative_prompt`, `audio.draft`, `audio.final`,

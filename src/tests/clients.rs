@@ -137,3 +137,22 @@ fn the_audio_body_adds_reference_audio_only_when_it_exists() {
     let empty = audio_body(&cfg, &take(Some("  ")));
     assert!(empty["request"]["options"].get("reference_audio").is_none());
 }
+
+#[test]
+fn an_explicit_composition_is_sent_verbatim() {
+    assert_eq!(
+        image_composition_value("two anime characters in a snowy shrine"),
+        "two anime characters in a snowy shrine"
+    );
+}
+
+#[test]
+fn auto_composition_draws_from_the_known_options() {
+    for configured in ["auto", "AUTO", "", "   "] {
+        let picked = image_composition_value(configured);
+        assert!(
+            IMAGE_COMPOSITIONS.contains(&picked.as_str()),
+            "unexpected composition for {configured:?}: {picked:?}"
+        );
+    }
+}
