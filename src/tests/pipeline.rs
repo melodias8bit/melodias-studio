@@ -68,15 +68,6 @@ fn meta_agents_keep_texts_or_the_fallback_reason() {
 }
 
 #[test]
-fn compose_mode_only_listens_to_agents() {
-    assert!(compose_mode_on("agents"));
-    assert!(compose_mode_on("AGENTS"));
-    assert!(!compose_mode_on(""));
-    assert!(!compose_mode_on("off"));
-    assert!(!compose_mode_on("compose"));
-}
-
-#[test]
 fn the_guide_wins_over_the_source_window() {
     assert_eq!(
         draft_reference(Some("guide.wav"), Some("remote.wav")),

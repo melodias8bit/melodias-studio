@@ -7,7 +7,7 @@ Design documents for work that is bigger than one change. An RFC describes the i
 | [0001](0001-adversary-review.md) | partly implemented | Candidate pools, hard gates, the cloud judge and video assembly. Pools, judge and assembly exist; gates and the retry loop do not. |
 | [0002](0002-deterministic-scoring.md) | partly implemented | Technical and editorial score, `melodias score`, the SQLite history, the read-only dashboard and the deterministic retry loop exist; the five editorial axes and their weights do not. |
 | [0003](0003-nes-chiptune-composer-agent.md) | proposed | Optional NES cover and compose modes on FamiStudio, with a typed composition model, hardware validation, an evaluator and a bounded loop. The cover prototype exists as `melodias chip`. |
-| [0004](0004-separated-music-agents.md) | proposed | Separated music responsibilities: Harmony, Melody, Rhythm and Production agents over ACE-Step. Track A splits the arrangement prompt; Track B writes a validated symbolic score before rendering. |
+| [0004](0004-separated-music-agents.md) | implemented | Separated music responsibilities: Harmony, Melody, Rhythm and Production agents over ACE-Step. Track A plus Track B phases 2 and 3 are in the pipeline; phase 4 (knowledge base) only if usage justifies it. |
 | [0005](0005-structured-thumbnail-pipeline.md) | proposed | A typed thumbnail brief, a spike-gated MOSS JSON layout, deterministic post and a no-GPU 120 px readability gate. Research only; no code yet. |
 
 The split between deterministic and editorial scoring in 0002 depends on the judge from 0001 and replaces its single opaque score. 0003 reuses the 0002 rubric for the technical audio checks and does not change the channel pipeline.

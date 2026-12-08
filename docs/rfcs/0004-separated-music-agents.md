@@ -1,13 +1,14 @@
 # 0004 · Separated music responsibilities: multi-agent composition over ACE-Step
 
-Status: proposed. Nothing here is implemented; the current pipeline still does one `text2music` call per take.
+Status: implemented. Track A (four agents plus orchestrator, `audio.agents` in `meta.json`) landed in #93; Track B phase 2 (typed `Composition`, theory validator, CPU synth, `melodias compose`) landed in #95; Track B phase 3 (pipeline wiring: `work/composition.json`, synth guide as the ACE-Step reference, `audio.composition` in `meta.json`) lands with this RFC's implementation in #96. Phase 4 (curated knowledge base) stays out per its own condition: only if phases 1 to 3 justify it with usage data. Production validation (a full composed run to review, `AUD_VARIETY` against the history baseline) still needs GPU runs.
 
 Date: 2026-11-28
 
 > Update 2026-12-08: `melodias chip` and `src/chip.rs` were removed from the
 > pipeline in #91, after this RFC was written. References below to the `chip`
 > prototype and its paths describe the pre-removal state; treat them as
-> historical until Track B is re-based.
+> historical. Track B reuses their direction (typed score, validator, CPU
+> render) with a new implementation under `src/compose/`.
 
 Depends on: [0002](0002-deterministic-scoring.md), [0003](0003-nes-chiptune-composer-agent.md)
 

@@ -313,15 +313,11 @@ fn run(
                     (agents_json(None, Some(&reason)), None)
                 }
             };
-            // Track B, phase 3: with COMPOSE_MODE=agents the same LLM session
-            // also writes a validated symbolic loop. The builder repairs against
-            // its own findings; the template stands in when the model is gone or
-            // the JSON never validates, so the run never blocks on theory.
-            let composition = if compose_mode_on(&cfg.compose_mode) {
-                Some(build_composition(cfg, vibe, &arrangement, &work, tx)?)
-            } else {
-                None
-            };
+            // Track B, phase 3: the same LLM session also writes a validated
+            // symbolic loop. The builder repairs against its own findings;
+            // the template stands in when the model is gone or the JSON never
+            // validates, so the run never blocks on theory.
+            let composition = Some(build_composition(cfg, vibe, &arrangement, &work, tx)?);
             Ok((prompt, youtube, arrangement, agents, composition))
         })?;
     let audio_arrangement = audio_arrangement_pair.map(|(merged, _)| merged);
@@ -1364,16 +1360,9 @@ fn vibe_is_calm(vibe: &str) -> bool {
         .any(|word| haystack.contains(word))
 }
 
-/// `COMPOSE_MODE=agents` (Track B, phase 3): render a validated symbolic
-/// loop in stage 0 and condition the ACE-Step drafts on the synth guide.
-/// Anything else keeps the current source-window behavior.
-fn compose_mode_on(mode: &str) -> bool {
-    mode.eq_ignore_ascii_case("agents")
-}
-
-/// A validated loop plus how it was built. The composition always validates
-/// before it reaches stage 6: agents repair twice inside `from_agents`, the
-/// template is test-pinned clean, and anything else bails loudly as a bug.
+/// A validated loop always renders in stage 0: agents repair twice inside
+/// `from_agents`, the template stands in when the model is gone, and anything
+/// else bails loudly as a bug.
 struct ComposedRun {
     composition: crate::compose::model::Composition,
     meta: serde_json::Value,

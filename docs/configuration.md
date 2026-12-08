@@ -64,7 +64,6 @@ cp config.example.toml ~/.config/melodias-studio/config.toml
 | `AUDIO_DRAFT_SAMPLER` | `euler` | sampler for the audio drafts |
 | `REFERENCE_SEC` | `60` | length of the timbre reference, clamped to 5..120 |
 | `AUDIO_REFERENCE` | empty | WAV used as the ACE-Step reference instead of a window of the source video |
-| `COMPOSE_MODE` | empty | `agents` renders a validated symbolic loop and conditions the drafts on the synth guide |
 | `FADE_IN_SEC` | `1.5` | master fade-in |
 | `FADE_OUT_SEC` | `3.0` | master fade-out |
 | `LOUDNESS_LUFS` | `-15` | master loudness target |
@@ -96,7 +95,7 @@ The channel medium is a hard rule: the audio prompt always gets `AUDIO_STYLE`, e
 
 `AUDIO_REFERENCE` replaces the window taken from the source video as the ACE-Step reference. Point it at a WAV you already have, for example a ChipForge render, a Wario Synth export or a MIDI-driven chip bounce. The file is normalized to 48 kHz stereo PCM and cut to `REFERENCE_SEC`, then pushed to the GPU host like the normal reference. The rest of the pipeline is unchanged, so the score and the retry rounds still apply. When both `AUDIO_REFERENCE` and a URL are set, the file wins: the URL is logged as ignored and `meta.json` stores `"source_url": null`, because no source was downloaded. Without a URL and without this key, a run is vibe-only: stages 4 to 6 are skipped, the ACE-Step request omits `reference_audio`, and `meta.json` stores `"audio": {"reference": "none"}`. `melodias '<vibe>' --no-reference` forces that path even when `AUDIO_REFERENCE` is set.
 
-`COMPOSE_MODE=agents` switches the audio stage to the composed loop. Stage 0 builds a validated 16-bar `Composition` (agents plus one structured call with two repairs, template fallback when the model is gone), stage 6 renders it to `work/composition-guide.wav` plus one stem per voice, and the drafts condition on the guide instead of the source window; a vibe-only run simply gains its first reference. The retry loop is unchanged on purpose: compositions reaching stage 6 are always clean by construction, so symbolic findings never enter `retry.rs` and the audio rounds keep working on the measured ACE-Step score. The composition, its mode and its validation summary are stored under `audio.composition` in `meta.json` (and therefore in the history `config_json` blob).
+Every run composes a validated symbolic loop in stage 0 (Track B): the agents plus one structured call with two repairs, falling back to the deterministic template when the model is gone. Stage 6 renders it to `work/composition-guide.wav` plus one stem per voice, and the drafts condition on the guide instead of the source window; a vibe-only run simply gains its first reference. The retry loop is unchanged on purpose: compositions reaching stage 6 are always clean by construction, so symbolic findings never enter `retry.rs` and the audio rounds keep operating on the measured ACE-Step score. The composition, its mode and its validation summary are stored under `audio.composition` in `meta.json` (and therefore in the history `config_json` blob).
 
 An empty environment variable is ignored, so to run locally use `ssh_host = ""` in `config.toml` instead of `SSH_HOST=`.
 
