@@ -284,33 +284,47 @@ fn run(
     // pays for a second load. The arrangement is five small calls (four
     // specialist agents plus the orchestrator); any failure falls back to
     // the local keyword template, never to a partial merge.
-    let (image_prompt_text, youtube_draft, audio_arrangement, audio_agents) = step(tx, 0, || {
-        media::ssh_run(cfg, &cfg.llm_start_cmd)?;
-        clients::wait_llm(cfg, Duration::from_secs(180))?;
-        let prompt = clients::ask_image_prompt(cfg, vibe)?;
-        let youtube = match clients::ask_youtube(cfg, vibe) {
-            Ok(draft) => Some(draft),
-            Err(error) => {
-                log(
-                    tx,
-                    format!("youtube: keeping the static template: {error:#}"),
-                );
+    let (image_prompt_text, youtube_draft, audio_arrangement_pair, audio_agents, composition) =
+        step(tx, 0, || {
+            media::ssh_run(cfg, &cfg.llm_start_cmd)?;
+            clients::wait_llm(cfg, Duration::from_secs(180))?;
+            let prompt = clients::ask_image_prompt(cfg, vibe)?;
+            let youtube = match clients::ask_youtube(cfg, vibe) {
+                Ok(draft) => Some(draft),
+                Err(error) => {
+                    log(
+                        tx,
+                        format!("youtube: keeping the static template: {error:#}"),
+                    );
+                    None
+                }
+            };
+            let (agents, arrangement) = match clients::ask_audio_arrangement(cfg, vibe) {
+                Ok(result) => (
+                    agents_json(Some(&result.agents), None),
+                    Some((result.merged, result.agents)),
+                ),
+                Err(error) => {
+                    let reason = format!("{error:#}");
+                    log(
+                        tx,
+                        format!("arrangement: keeping the local template: {reason}"),
+                    );
+                    (agents_json(None, Some(&reason)), None)
+                }
+            };
+            // Track B, phase 3: with COMPOSE_MODE=agents the same LLM session
+            // also writes a validated symbolic loop. The builder repairs against
+            // its own findings; the template stands in when the model is gone or
+            // the JSON never validates, so the run never blocks on theory.
+            let composition = if compose_mode_on(&cfg.compose_mode) {
+                Some(build_composition(cfg, vibe, &arrangement, &work, tx)?)
+            } else {
                 None
-            }
-        };
-        let (agents, arrangement) = match clients::ask_audio_arrangement(cfg, vibe) {
-            Ok(result) => (agents_json(Some(&result.agents), None), Some(result.merged)),
-            Err(error) => {
-                let reason = format!("{error:#}");
-                log(
-                    tx,
-                    format!("arrangement: keeping the local template: {reason}"),
-                );
-                (agents_json(None, Some(&reason)), None)
-            }
-        };
-        Ok((prompt, youtube, arrangement, agents))
-    })?;
+            };
+            Ok((prompt, youtube, arrangement, agents, composition))
+        })?;
+    let audio_arrangement = audio_arrangement_pair.map(|(merged, _)| merged);
     let mut image_prompt = retry::Prompt::new(image_prompt_text, cfg.image_negative_prompt.clone());
     let youtube_models = youtube::Models {
         image: &cfg.image_model,
@@ -407,6 +421,18 @@ fn run(
     );
     log(tx, format!("prompt audio: {}", audio_prompt.positive));
 
+    // The composed loop renders to a synth guide that conditions the
+    // ACE-Step drafts instead of the source window. The guide wins over the
+    // remote reference because the symbolic score now owns the composition;
+    // a vibe-only run simply gains its first reference.
+    let guide = composition
+        .as_ref()
+        .map(|composed| write_compose_guide(&work, &composed.composition))
+        .transpose()?;
+    if let Some(path) = &guide {
+        log(tx, format!("composition guide: {}", path.display()));
+    }
+    let guide_str = guide.as_ref().map(|path| path.display().to_string());
     let drafts_result = step(tx, 6, || {
         // The timbre reference pushes ACE-Step past what fits next to the 4B,
         // so both the image model and the LLM go away before the audio stage.
@@ -419,7 +445,7 @@ fn run(
             tx,
             dir: &candidates_dir,
             prompt: &mut audio_prompt,
-            reference: remote.as_deref(),
+            reference: draft_reference(guide_str.as_deref(), remote.as_deref()),
             seed,
             count: count as usize,
         })
@@ -670,7 +696,14 @@ fn run(
                     "seed": selected_audio.seed,
                 },
                 "master": master,
-                "reference": reference_value(remote.as_deref()),
+                "reference": reference_value(draft_reference(
+                    guide_str.as_deref(),
+                    remote.as_deref()
+                )),
+                "composition": composition
+                    .as_ref()
+                    .map(|run| run.meta.clone())
+                    .unwrap_or(serde_json::Value::Null),
                 "file": final_audio.display().to_string(),
             },
             "video": video_entry(
@@ -1329,6 +1362,139 @@ fn vibe_is_calm(vibe: &str) -> bool {
     prompts::calm_words()
         .iter()
         .any(|word| haystack.contains(word))
+}
+
+/// `COMPOSE_MODE=agents` (Track B, phase 3): render a validated symbolic
+/// loop in stage 0 and condition the ACE-Step drafts on the synth guide.
+/// Anything else keeps the current source-window behavior.
+fn compose_mode_on(mode: &str) -> bool {
+    mode.eq_ignore_ascii_case("agents")
+}
+
+/// A validated loop plus how it was built. The composition always validates
+/// before it reaches stage 6: agents repair twice inside `from_agents`, the
+/// template is test-pinned clean, and anything else bails loudly as a bug.
+struct ComposedRun {
+    composition: crate::compose::model::Composition,
+    meta: serde_json::Value,
+}
+
+fn build_composition(
+    cfg: &Config,
+    vibe: &str,
+    arrangement: &Option<(String, clients::AgentOutputs)>,
+    work: &Path,
+    tx: &Sender<Msg>,
+) -> Result<ComposedRun> {
+    const BARS: u32 = 16;
+    let (composition, mode) = match arrangement {
+        Some((merged, agents)) => {
+            match crate::compose::builder::from_agents(cfg, vibe, BARS, agents, merged) {
+                Ok(composition) => (composition, "agents"),
+                Err(error) => {
+                    log(
+                        tx,
+                        format!("composition: agents failed ({error:#}), using the template"),
+                    );
+                    (
+                        crate::compose::builder::template_for(vibe, BARS),
+                        "template",
+                    )
+                }
+            }
+        }
+        None => {
+            log(
+                tx,
+                "composition: no arrangement, using the template".to_string(),
+            );
+            (
+                crate::compose::builder::template_for(vibe, BARS),
+                "template",
+            )
+        }
+    };
+    let report = crate::compose::validate::validate(&composition);
+    if !report.is_clean() {
+        anyhow::bail!(
+            "the composed loop failed validation:\n{}",
+            crate::compose::builder::findings_summary(&report.findings)
+        );
+    }
+    std::fs::create_dir_all(work).context("creating the work dir")?;
+    std::fs::write(
+        work.join("composition.json"),
+        serde_json::to_vec_pretty(&composition)?,
+    )
+    .context("writing work/composition.json")?;
+    std::fs::write(
+        work.join("validation.json"),
+        serde_json::to_vec_pretty(&crate::compose::builder::report_json(&composition, &report))?,
+    )
+    .context("writing work/validation.json")?;
+    log(
+        tx,
+        format!(
+            "composition: {} ({} bars, {} rules passed)",
+            mode,
+            composition.total_bars,
+            report.passed.len()
+        ),
+    );
+    let meta = serde_json::json!({
+        "mode": mode,
+        "bars": composition.total_bars,
+        "key": composition.key,
+        "tempo_bpm": composition.tempo_bpm,
+        "file": work.join("composition.json").display().to_string(),
+        "validation": {
+            "clean": true,
+            "rules_passed": report.passed,
+        },
+    });
+    Ok(ComposedRun { composition, meta })
+}
+
+/// The composed guide plus one stem per voice, next to the other work
+/// artifacts. Pure synth, no GPU: the files double as the validator's
+/// reproducible proof.
+fn write_compose_guide(work: &Path, comp: &crate::compose::model::Composition) -> Result<PathBuf> {
+    use crate::compose::model::Track;
+    std::fs::create_dir_all(work).context("creating the work dir")?;
+    let guide = work.join("composition-guide.wav");
+    std::fs::write(
+        &guide,
+        crate::compose::render::write_wav(
+            &crate::compose::render::render_pcm(comp, crate::compose::render::SAMPLE_RATE),
+            crate::compose::render::SAMPLE_RATE,
+        ),
+    )
+    .context("writing the composition guide")?;
+    for (voice, name) in [
+        (Track::Lead, "stem-lead.wav"),
+        (Track::Bass, "stem-bass.wav"),
+        (Track::Drums, "stem-drums.wav"),
+    ] {
+        std::fs::write(
+            work.join(name),
+            crate::compose::render::write_wav(
+                &crate::compose::render::render_stem(
+                    comp,
+                    voice,
+                    crate::compose::render::SAMPLE_RATE,
+                ),
+                crate::compose::render::SAMPLE_RATE,
+            ),
+        )
+        .with_context(|| format!("writing {name}"))?;
+    }
+    Ok(guide)
+}
+
+/// The composed guide conditions the drafts when it exists; otherwise the
+/// source window (or nothing for a vibe-only run) plays as before.
+fn draft_reference<'a>(guide: Option<&'a str>, remote: Option<&'a str>) -> Option<&'a str> {
+    guide.or(remote)
 }
 
 /// `meta.json` audio.agents: the per-agent texts on success, or the recorded

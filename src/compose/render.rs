@@ -3,7 +3,7 @@
 //! No GPU, no network, no new crates: the same JSON always renders the same
 //! bytes, so the synth is covered by determinism tests instead of ears.
 
-use super::model::{Composition, DrumVoice, TICKS_PER_BEAT};
+use super::model::{Composition, DrumVoice, TICKS_PER_BEAT, Track};
 
 /// CD-grade clock for the synth. The MIDI division stays at
 /// `TICKS_PER_BEAT` no matter the rate.
@@ -117,119 +117,145 @@ fn vlq(mut value: u64) -> Vec<u8> {
 /// fixed-seed LFSR so the same JSON renders the same samples. The mix is
 /// peak-normalized to 0.89, the same ceiling the channel master targets.
 pub fn render_pcm(comp: &Composition, sample_rate: u32) -> Vec<i16> {
+    finalize(render_floats(comp, sample_rate, None))
+}
+
+/// One voice of the mix (`lead.wav`, `bass.wav`, `drums.wav` next to the
+/// guide): same clock and normalization as the full render, the other voices
+/// silent. Deterministic like the mix.
+pub fn render_stem(comp: &Composition, voice: Track, sample_rate: u32) -> Vec<i16> {
+    finalize(render_floats(comp, sample_rate, Some(voice)))
+}
+
+fn render_floats(comp: &Composition, sample_rate: u32, only: Option<Track>) -> Vec<f64> {
+    let sound = |voice: Track| only.is_none_or(|selected| selected == voice);
     let total_ticks = comp.total_ticks().unwrap_or(0);
     let seconds = total_ticks as f64 / TICKS_PER_BEAT as f64 * 60.0 / comp.tempo_bpm.max(1) as f64;
     let frames = (seconds * sample_rate as f64).ceil().max(1.0) as usize;
     let mut mix = vec![0.0f64; frames];
     let tick_sec = 60.0 / comp.tempo_bpm.max(1) as f64 / TICKS_PER_BEAT as f64;
-    for note in &comp.lead {
-        let freq = midi_freq(note.midi);
-        let start = (note.tick as f64 * tick_sec * sample_rate as f64) as usize;
-        let len = (note.duration_ticks as f64 * tick_sec * sample_rate as f64) as usize;
-        let amp = 0.5 * note.velocity as f64 / 127.0;
-        for (i, sample) in mix
-            .iter_mut()
-            .enumerate()
-            .take((start + len).min(frames))
-            .skip(start)
-        {
-            let time = (i - start) as f64 / sample_rate as f64;
-            let phase = (freq * time) % 1.0;
-            let square = if phase < 0.5 { 1.0 } else { -1.0 };
-            *sample += square * amp * pluck_envelope(time, note.duration_ticks as f64 * tick_sec);
+    if sound(Track::Lead) {
+        for note in &comp.lead {
+            let freq = midi_freq(note.midi);
+            let start = (note.tick as f64 * tick_sec * sample_rate as f64) as usize;
+            let len = (note.duration_ticks as f64 * tick_sec * sample_rate as f64) as usize;
+            let amp = 0.5 * note.velocity as f64 / 127.0;
+            for (i, sample) in mix
+                .iter_mut()
+                .enumerate()
+                .take((start + len).min(frames))
+                .skip(start)
+            {
+                let time = (i - start) as f64 / sample_rate as f64;
+                let phase = (freq * time) % 1.0;
+                let square = if phase < 0.5 { 1.0 } else { -1.0 };
+                *sample +=
+                    square * amp * pluck_envelope(time, note.duration_ticks as f64 * tick_sec);
+            }
         }
     }
-    for note in &comp.bass {
-        let freq = midi_freq(note.midi);
-        let start = (note.tick as f64 * tick_sec * sample_rate as f64) as usize;
-        let len = (note.duration_ticks as f64 * tick_sec * sample_rate as f64) as usize;
-        let amp = 0.6 * note.velocity as f64 / 127.0;
-        for (i, sample) in mix
-            .iter_mut()
-            .enumerate()
-            .take((start + len).min(frames))
-            .skip(start)
-        {
-            let time = (i - start) as f64 / sample_rate as f64;
-            let phase = (freq * time) % 1.0;
-            let triangle = if phase < 0.5 {
-                4.0 * phase - 1.0
-            } else {
-                3.0 - 4.0 * phase
-            };
-            *sample += triangle * amp * pluck_envelope(time, note.duration_ticks as f64 * tick_sec);
+    if sound(Track::Bass) {
+        for note in &comp.bass {
+            let freq = midi_freq(note.midi);
+            let start = (note.tick as f64 * tick_sec * sample_rate as f64) as usize;
+            let len = (note.duration_ticks as f64 * tick_sec * sample_rate as f64) as usize;
+            let amp = 0.6 * note.velocity as f64 / 127.0;
+            for (i, sample) in mix
+                .iter_mut()
+                .enumerate()
+                .take((start + len).min(frames))
+                .skip(start)
+            {
+                let time = (i - start) as f64 / sample_rate as f64;
+                let phase = (freq * time) % 1.0;
+                let triangle = if phase < 0.5 {
+                    4.0 * phase - 1.0
+                } else {
+                    3.0 - 4.0 * phase
+                };
+                *sample +=
+                    triangle * amp * pluck_envelope(time, note.duration_ticks as f64 * tick_sec);
+            }
         }
     }
     let mut noise = Lfsr::new(0x9E36_7B9D);
-    for hit in &comp.drums {
-        let start = (hit.tick as f64 * tick_sec * sample_rate as f64) as usize;
-        let amp = hit.velocity as f64 / 127.0;
-        match hit.voice {
-            DrumVoice::Kick => {
-                let len = (0.12 * sample_rate as f64) as usize;
-                for (i, sample) in mix
-                    .iter_mut()
-                    .enumerate()
-                    .take((start + len).min(frames))
-                    .skip(start)
-                {
-                    let time = (i - start) as f64 / sample_rate as f64;
-                    let freq = 45.0 + 105.0 * (-time * 30.0).exp();
-                    let wave = (2.0 * std::f64::consts::PI * freq * time).sin();
-                    *sample += wave * 0.9 * amp * (-time * 25.0).exp();
+    if sound(Track::Drums) {
+        for hit in &comp.drums {
+            let start = (hit.tick as f64 * tick_sec * sample_rate as f64) as usize;
+            let amp = hit.velocity as f64 / 127.0;
+            match hit.voice {
+                DrumVoice::Kick => {
+                    let len = (0.12 * sample_rate as f64) as usize;
+                    for (i, sample) in mix
+                        .iter_mut()
+                        .enumerate()
+                        .take((start + len).min(frames))
+                        .skip(start)
+                    {
+                        let time = (i - start) as f64 / sample_rate as f64;
+                        let freq = 45.0 + 105.0 * (-time * 30.0).exp();
+                        let wave = (2.0 * std::f64::consts::PI * freq * time).sin();
+                        *sample += wave * 0.9 * amp * (-time * 25.0).exp();
+                    }
                 }
-            }
-            DrumVoice::Snare => {
-                let len = (0.12 * sample_rate as f64) as usize;
-                for (i, sample) in mix
-                    .iter_mut()
-                    .enumerate()
-                    .take((start + len).min(frames))
-                    .skip(start)
-                {
-                    let time = (i - start) as f64 / sample_rate as f64;
-                    let tone = (2.0 * std::f64::consts::PI * 180.0 * time).sin();
-                    *sample += (noise.next() * 0.5 + tone * 0.3) * amp * (-time * 30.0).exp();
+                DrumVoice::Snare => {
+                    let len = (0.12 * sample_rate as f64) as usize;
+                    for (i, sample) in mix
+                        .iter_mut()
+                        .enumerate()
+                        .take((start + len).min(frames))
+                        .skip(start)
+                    {
+                        let time = (i - start) as f64 / sample_rate as f64;
+                        let tone = (2.0 * std::f64::consts::PI * 180.0 * time).sin();
+                        *sample += (noise.next() * 0.5 + tone * 0.3) * amp * (-time * 30.0).exp();
+                    }
                 }
-            }
-            DrumVoice::HatClosed => {
-                let len = (0.05 * sample_rate as f64) as usize;
-                for (i, sample) in mix
-                    .iter_mut()
-                    .enumerate()
-                    .take((start + len).min(frames))
-                    .skip(start)
-                {
-                    let time = (i - start) as f64 / sample_rate as f64;
-                    *sample += noise.next() * 0.35 * amp * (-time * 80.0).exp();
+                DrumVoice::HatClosed => {
+                    let len = (0.05 * sample_rate as f64) as usize;
+                    for (i, sample) in mix
+                        .iter_mut()
+                        .enumerate()
+                        .take((start + len).min(frames))
+                        .skip(start)
+                    {
+                        let time = (i - start) as f64 / sample_rate as f64;
+                        *sample += noise.next() * 0.35 * amp * (-time * 80.0).exp();
+                    }
                 }
-            }
-            DrumVoice::HatOpen => {
-                let len = (0.15 * sample_rate as f64) as usize;
-                for (i, sample) in mix
-                    .iter_mut()
-                    .enumerate()
-                    .take((start + len).min(frames))
-                    .skip(start)
-                {
-                    let time = (i - start) as f64 / sample_rate as f64;
-                    *sample += noise.next() * 0.35 * amp * (-time * 25.0).exp();
+                DrumVoice::HatOpen => {
+                    let len = (0.15 * sample_rate as f64) as usize;
+                    for (i, sample) in mix
+                        .iter_mut()
+                        .enumerate()
+                        .take((start + len).min(frames))
+                        .skip(start)
+                    {
+                        let time = (i - start) as f64 / sample_rate as f64;
+                        *sample += noise.next() * 0.35 * amp * (-time * 25.0).exp();
+                    }
                 }
-            }
-            DrumVoice::Crash => {
-                let len = (0.8 * sample_rate as f64).min((frames - start) as f64) as usize;
-                for (i, sample) in mix
-                    .iter_mut()
-                    .enumerate()
-                    .take((start + len).min(frames))
-                    .skip(start)
-                {
-                    let time = (i - start) as f64 / sample_rate as f64;
-                    *sample += noise.next() * 0.4 * amp * (-time * 6.0).exp();
+                DrumVoice::Crash => {
+                    let len = (0.8 * sample_rate as f64).min((frames - start) as f64) as usize;
+                    for (i, sample) in mix
+                        .iter_mut()
+                        .enumerate()
+                        .take((start + len).min(frames))
+                        .skip(start)
+                    {
+                        let time = (i - start) as f64 / sample_rate as f64;
+                        *sample += noise.next() * 0.4 * amp * (-time * 6.0).exp();
+                    }
                 }
             }
         }
     }
+    mix
+}
+
+/// Peak-normalize to 0.89 and quantize to 16-bit, shared by the mix and the
+/// stems so every artifact peaks the same.
+fn finalize(mix: Vec<f64>) -> Vec<i16> {
     let peak = mix.iter().fold(0.0f64, |max, sample| max.max(sample.abs()));
     let gain = if peak > 0.0 { 0.89 / peak } else { 1.0 };
     mix.into_iter()
