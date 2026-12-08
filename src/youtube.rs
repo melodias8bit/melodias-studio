@@ -266,6 +266,24 @@ pub fn short_caption(title: &str, vibe: &str, hashtags: &[String], platform: &st
     )
 }
 
+/// Comma-separated tag list for the YouTube "tags" field: the run hashtags
+/// without the leading `#`. One file per run, shared by the long video and
+/// the short, so every writer produces the same content.
+pub fn tags_line(hashtags: &[String]) -> String {
+    let mut tags: Vec<String> = Vec::new();
+    for item in hashtags {
+        let tag = item.trim().trim_start_matches('#').trim().to_string();
+        if tag.is_empty() {
+            continue;
+        }
+        if tags.iter().any(|seen| seen.eq_ignore_ascii_case(&tag)) {
+            continue;
+        }
+        tags.push(tag);
+    }
+    tags.join(", ")
+}
+
 /// Human header for a `short.txt` section.
 pub fn short_header(platform: &str) -> &str {
     let shorts = crate::prompts::shorts();

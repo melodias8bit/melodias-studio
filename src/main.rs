@@ -487,15 +487,19 @@ fn run_youtube(cfg: config::Config, args: &[String]) -> io::Result<()> {
         generated
     };
     std::fs::write(&file, &metadata.description)?;
+    let tags_file = dir.join("tags.txt");
+    std::fs::write(&tags_file, youtube::tags_line(&metadata.hashtags))?;
     meta["youtube"] = serde_json::json!({
         "title": &metadata.title,
         "description": &metadata.description,
         "hashtags": &metadata.hashtags,
         "file": file.display().to_string(),
+        "tags": tags_file.display().to_string(),
     });
     std::fs::write(&meta_path, serde_json::to_vec_pretty(&meta)?)?;
     println!("youtube: {}", metadata.title);
     println!("path: {}", file.display());
+    println!("tags: {}", tags_file.display());
     println!("hashtags: {}", metadata.hashtags.join(" "));
     println!();
     print!("{}", metadata.description);
@@ -1052,6 +1056,9 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
     let caption_path = dir.join("short.txt");
     std::fs::write(&caption_path, &caption)
         .map_err(|error| io::Error::other(format!("{error:#}")))?;
+    let tags_path = dir.join("tags.txt");
+    std::fs::write(&tags_path, youtube::tags_line(&hashtags))
+        .map_err(|error| io::Error::other(format!("{error:#}")))?;
     let meta_path = dir.join("meta.json");
     if let Ok(text) = std::fs::read_to_string(&meta_path)
         && let Ok(mut meta) = serde_json::from_str::<serde_json::Value>(&text)
@@ -1062,6 +1069,7 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
             "duration_sec": sec,
             "focus": focus,
             "caption": caption_path.display().to_string(),
+            "tags": tags_path.display().to_string(),
             "platforms": platforms,
         });
         if let Ok(pretty) = serde_json::to_vec_pretty(&meta) {
@@ -1070,6 +1078,7 @@ fn run_short(cfg: config::Config, args: &[String]) -> io::Result<()> {
     }
     println!("short: {} (start {start:.1}s, {sec:.0}s)", out.display());
     println!("caption: {}", caption_path.display());
+    println!("tags: {}", tags_path.display());
     Ok(())
 }
 

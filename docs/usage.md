@@ -72,11 +72,11 @@ melodias short output/<slug> --sec 32 --start 103 --focus 0.31
 make short DIR=output/<slug>
 ```
 
-The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is. Use `--focus left|center|right` (0.25, 0.5, 0.75) or a 0.0-1.0 float to shift the vertical crop when the character is off-center; the default is `center`. It is stored as `video.short.focus` in `meta.json`. See [video.md](video.md).
+The caption reuses the stored YouTube title, one context line from the vibe and at most five discovery hashtags, so the long YouTube description is never pasted as is. Use `--focus left|center|right` (0.25, 0.5, 0.75) or a 0.0-1.0 float to shift the vertical crop when the character is off-center; the default is `center`. It is stored as `video.short.focus` in `meta.json`. The command also writes `tags.txt` with the run hashtags comma-separated and without `#`, ready for the YouTube tags field; the path is recorded as `video.short.tags`. See [video.md](video.md).
 
 ### YouTube copy
 
-Every finished run leaves `youtube.txt` next to the video. It is the full description, ready to paste into the upload form, and ends with the hashtags on the last line. The title is stored in `meta.json` under `youtube.title` and printed in the run log when the file is written.
+Every finished run leaves `youtube.txt` next to the video. It is the full description, ready to paste into the upload form, and ends with the hashtags on the last line. Next to it, `tags.txt` holds the same hashtags comma-separated and without `#`, ready for the tags field. The title is stored in `meta.json` under `youtube.title` (plus the tags path under `youtube.tags`) and printed in the run log when the file is written.
 
 The pipeline asks llama-server for the title, the two opening paragraphs and 6 to 8 hashtags while it is already loaded for the thumbnail prompt, so the copy costs no extra model load. If the answer is missing or not valid JSON, the run keeps a static template and uses the vibe as the title instead of failing. The fixed project block and the `#8BitMusic` family of tags live in `src/youtube.rs`; edit that file to change the channel copy for every future run. The three tool lines take their model labels from `IMAGE_MODEL`, `AUDIO_MODEL` and `CREATIVE_MODEL`.
 
@@ -265,11 +265,13 @@ output/<slug>/
 ├── thumbnail.png  # the chosen 1280x720 candidate
 ├── meta.json      # candidates, seeds, prompts, selection, YouTube copy and source URL (null when no source was downloaded)
 ├── youtube.txt    # description ready to paste into the upload form
+├── tags.txt       # same hashtags, comma-separated without #, for the tags field
 ├── candidates/    # N image candidates and N audio drafts
 ├── video.mp4      # 1920x1080, image + particles + waveform
 ├── video-ffmpeg.mp4  # only when Remotion rendered over the fast version
 ├── short.mp4      # 1080x1920 vertical cut for TikTok and Shorts
 ├── short.txt      # paste-ready English captions per platform
+├── tags.txt       # same short tags, comma-separated without #
 └── work/          # source, reference and final take (source and reference only with a URL or AUDIO_REFERENCE)
 ```
 
