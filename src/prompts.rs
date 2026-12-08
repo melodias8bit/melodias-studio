@@ -90,6 +90,7 @@ const PROMPT_FILES: &[(&str, &str)] = &[
         "audio_agent_orchestrator",
         include_str!("prompts/audio_agent_orchestrator.md"),
     ),
+    ("compose_json", include_str!("prompts/compose_json.md")),
     (
         "audio_template_calm",
         include_str!("prompts/audio_template_calm.md"),
@@ -209,6 +210,10 @@ pub fn audio_agent_orchestrator(style: &str, vibe: &str) -> String {
         &body("audio_agent_orchestrator"),
         &[("style", style), ("vibe", vibe)],
     )
+}
+
+pub fn compose_json(bars: u32) -> String {
+    render(&body("compose_json"), &[("bars", &bars.to_string())])
 }
 
 pub fn audio_template_calm(style: &str, vibe: &str) -> String {

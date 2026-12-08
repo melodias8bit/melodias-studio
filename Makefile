@@ -12,7 +12,7 @@ BIN := target/release/melodias
 # BUILD_CMD, LINT_CMD, TEST_CMD and DOCS_CMD used by check below.
 -include Makefile.stack
 
-.PHONY: help run generate image judge score youtube history export dashboard site site-videos render video short backfill refs build check skills-check docs-check fmt test install uninstall deploy status log clean
+.PHONY: help run generate image judge score youtube history export dashboard site site-videos render video short compose backfill refs build check skills-check docs-check fmt test install uninstall deploy status log clean
 
 help:
 	@printf '%s\n' \
@@ -37,6 +37,7 @@ help:
 	  '  make render DIR=output/<slug>        produced video with Remotion' \
 	  '  make video DIR=output/<slug>         fast video with ffmpeg' \
 	  '  make short DIR=output/<slug>         vertical TikTok cut with ffmpeg' \
+  '  make compose PROMPT="..." [BARS=16]  validated symbolic loop, no GPU' \
 	  '  make uninstall                       removes the installed binary' \
 	  '  make log                             last lines of the newest log' \
 	  '  make check                           fmt + build + clippy + tests + skills + docs' \
@@ -117,6 +118,10 @@ video:
 short:
 	@test -n "$(DIR)" || { echo 'missing DIR, for example: make short DIR=output/<slug> [ARGS="--sec 32 --platform tiktok"]'; exit 2; }
 	$(CARGO) run --release -- short "$(DIR)" $(ARGS)
+
+compose:
+	@test -n "$(PROMPT)" || { echo 'missing PROMPT, for example: make compose PROMPT="haunted music box waltz"'; exit 2; }
+	$(CARGO) run --release -- compose "$(PROMPT)" --bars $(or $(BARS),16) $(ARGS)
 
 check:
 	$(FMT_CMD)
