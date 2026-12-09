@@ -8,10 +8,10 @@
 
 # llama.cpp
 : "${LLM_BIN:=/home/ubuntu/llama.cpp/build/bin/llama-server}"
-: "${LLM_MODEL:=/models/qwen3-4b-instruct/Qwen3-4B-Instruct-2507-Q4_K_M.gguf}"
+: "${LLM_MODEL:=/models/qwen3.6-35b-a3b/Qwen3.6-35B-A3B-UD-IQ4_XS.gguf}"
 : "${LLM_LISTEN_IP:=0.0.0.0}"
 : "${LLM_PORT:=8080}"
-: "${LLM_ARGS:=-c 8192 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 --jinja}"
+: "${LLM_ARGS:=-c 24576 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 --jinja}"
 
 # stable-diffusion.cpp
 : "${SD_BIN:=/home/ubuntu/stable-diffusion.cpp/build/bin/sd-server}"

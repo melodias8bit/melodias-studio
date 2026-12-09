@@ -31,34 +31,76 @@ fn sample_app() -> App {
 
 #[test]
 fn an_empty_url_runs_without_a_reference() {
-    let spec = run_spec("", "epic 8-bit finale", false).unwrap();
+    let spec = run_spec("", "epic 8-bit finale", false, false).unwrap();
     assert_eq!(spec.url, None);
     assert!(spec.reference);
 }
 
 #[test]
 fn the_tui_can_force_vibe_only() {
-    let spec = run_spec("", "epic 8-bit finale", true).unwrap();
+    let spec = run_spec("", "epic 8-bit finale", true, false).unwrap();
     assert_eq!(spec.url, None);
     assert!(!spec.reference);
 }
 
 #[test]
 fn the_tui_rejects_a_url_with_vibe_only_enabled() {
-    let error = run_spec("https://youtu.be/x", "epic 8-bit finale", true).unwrap_err();
+    let error = run_spec("https://youtu.be/x", "epic 8-bit finale", true, false).unwrap_err();
     assert!(error.contains("vibe-only"));
 }
 
 #[test]
 fn the_tui_keeps_a_url_as_a_reference() {
-    let spec = run_spec(" https://youtu.be/x ", "epic 8-bit finale", false).unwrap();
+    let spec = run_spec(" https://youtu.be/x ", "epic 8-bit finale", false, false).unwrap();
     assert_eq!(spec.url.as_deref(), Some("https://youtu.be/x"));
     assert!(spec.reference);
 }
 
 #[test]
+fn the_tui_can_request_a_resume() {
+    let spec = run_spec("", "epic 8-bit finale", false, true).unwrap();
+    assert!(spec.resume);
+}
+
+#[test]
 fn the_tui_needs_a_vibe() {
-    assert!(run_spec("", "   ", false).is_err());
+    assert!(run_spec("", "   ", false, false).is_err());
+}
+
+#[test]
+fn the_cast_defaults_to_auto() {
+    let app = App::new(Config::from_env());
+    assert_eq!(app.cast, 0);
+    assert_eq!(app.cast_label(), "Auto");
+    assert_eq!(app.cast_value(), app.cfg.image_composition);
+}
+
+#[test]
+fn the_cast_duo_maps_to_two_characters() {
+    let mut app = App::new(Config::from_env());
+    app.cast = 2;
+    assert_eq!(app.cast_label(), "Duo");
+    assert_eq!(app.cast_value(), "two anime characters in a scene");
+}
+
+#[test]
+fn the_cast_cycles_and_wraps() {
+    let mut app = App::new(Config::from_env());
+    app.cycle_cast(1);
+    assert_eq!(app.cast_label(), "Solo");
+    app.cycle_cast(-1);
+    assert_eq!(app.cast_label(), "Auto");
+    app.cycle_cast(-1);
+    assert_eq!(app.cast_label(), "Landscape");
+}
+
+#[test]
+fn every_fixed_cast_is_a_known_composition() {
+    let mut app = App::new(Config::from_env());
+    for index in 1..5 {
+        app.cast = index;
+        assert!(crate::prompts::image_compositions().contains(&app.cast_value().as_str()));
+    }
 }
 
 #[test]

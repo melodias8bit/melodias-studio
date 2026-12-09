@@ -15,7 +15,7 @@ For every scalar value: environment variable, then `config.toml`, then the hardc
 `pick` handles strings, `pick_parsed` handles numbers and booleans parsed from env.
 
 Empty environment variables are ignored. `env()` filters them out, so `SSH_HOST=` does not mean
-"local mode"; it falls through to the file and then to the default `root@192.168.88.38`. To
+"local mode"; it falls through to the file and then to the default `root@ai.local`. To
 disable SSH, set `ssh_host = ""` in `config.toml` and set the lifecycle commands to `""` there
 too.
 
@@ -41,12 +41,12 @@ variables that affect make targets, not the binary.
 
 | Variable | File key | Default | Notes |
 | --- | --- | --- | --- |
-| `LLM_URL` | `llm_url` | `http://192.168.88.38:8080` | OpenAI-compatible chat server |
+| `LLM_URL` | `llm_url` | `http://ai.local:8080` | OpenAI-compatible chat server |
 | `LLM_MODEL` | `llm_model` | `local` | Model name sent to the LLM |
-| `SD_URL` | `sd_url` | `http://192.168.88.38:1234` | stable-diffusion.cpp |
-| `AUDIO_URL` | `audio_url` | `http://192.168.88.38:8090` | ACE-Step server |
+| `SD_URL` | `sd_url` | `http://ai.local:1234` | stable-diffusion.cpp |
+| `AUDIO_URL` | `audio_url` | `http://ai.local:8090` | ACE-Step server |
 | `AUDIO_MODEL` | `audio_model` | `ace-step` | Model name sent to the audio server |
-| `SSH_HOST` | `ssh_host` | `root@192.168.88.38` | Empty in the file means local |
+| `SSH_HOST` | `ssh_host` | `root@ai.local` | Empty in the file means local |
 | `REMOTE_REF_DIR` | `remote_ref_dir` | `/models/ref` | Where the reference is pushed |
 | `*_START_CMD`, `*_STOP_CMD` | same | `/home/ubuntu/bin/serve-*.sh start\|stop` | Run over SSH, or locally without SSH |
 | `OUT_DIR` | `out_dir` | `output` | Run directory root |
@@ -131,6 +131,12 @@ deterministic findings, and returns a verdict with up to five `must_fix` codes i
 models. OpenRouter audio input needs enough balance, and OpenCode Go requires the
 `x-opencode-session` header and a non-generic User-Agent; those live in `src/judge.rs`, not in
 config. A failed judge is logged and does not abort the run.
+
+The same provider runs an images-only semantic gate during the image pool. It checks subject
+count, anatomy and spatial coherence, regenerates when every assessed candidate fails, and fails
+the Image pool stage if no candidate passes within the image retry budget. A missing key or a
+failed gate call fails open to the deterministic pool. Results land in `work/judge/semantic.json`,
+the candidate entries in `meta.json`, and the resume manifest.
 
 `melodias judge` only prints the verdict and writes `work/judge/verdict.json`; it does not update
 `meta.json`.

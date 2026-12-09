@@ -70,6 +70,7 @@ fn split_frontmatter(file: &str) -> (u64, String) {
 /// from the frontmatter, so this table cannot drift from the files.
 const PROMPT_FILES: &[(&str, &str)] = &[
     ("image_system", include_str!("prompts/image_system.md")),
+    ("image_semantic", include_str!("prompts/image_semantic.md")),
     (
         "audio_agent_harmony",
         include_str!("prompts/audio_agent_harmony.md"),
@@ -90,7 +91,11 @@ const PROMPT_FILES: &[(&str, &str)] = &[
         "audio_agent_orchestrator",
         include_str!("prompts/audio_agent_orchestrator.md"),
     ),
-    ("compose_json", include_str!("prompts/compose_json.md")),
+    (
+        "compose_harmony",
+        include_str!("prompts/compose_harmony.md"),
+    ),
+    ("compose_motif", include_str!("prompts/compose_motif.md")),
     (
         "audio_template_calm",
         include_str!("prompts/audio_template_calm.md"),
@@ -197,6 +202,17 @@ pub fn image_system(style: &str, composition: &str) -> String {
     )
 }
 
+pub fn image_semantic(vibe: &str, prompt: &str, images: usize) -> String {
+    render(
+        &body("image_semantic"),
+        &[
+            ("vibe", vibe),
+            ("prompt", prompt),
+            ("images", &images.to_string()),
+        ],
+    )
+}
+
 pub fn audio_agent_harmony(style: &str, vibe: &str) -> String {
     render(
         &body("audio_agent_harmony"),
@@ -232,8 +248,12 @@ pub fn audio_agent_orchestrator(style: &str, vibe: &str) -> String {
     )
 }
 
-pub fn compose_json(bars: u32) -> String {
-    render(&body("compose_json"), &[("bars", &bars.to_string())])
+pub fn compose_harmony(bars: u32) -> String {
+    render(&body("compose_harmony"), &[("bars", &bars.to_string())])
+}
+
+pub fn compose_motif() -> String {
+    body("compose_motif").to_string()
 }
 
 pub fn audio_template_calm(style: &str, vibe: &str) -> String {

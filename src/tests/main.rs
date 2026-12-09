@@ -38,6 +38,20 @@ fn no_reference_marks_a_vibe_only_run() {
 }
 
 #[test]
+fn resume_marks_a_reuse_run() {
+    let spec = parse_headless_args(&args(&[
+        "https://youtu.be/x",
+        "epic 8-bit finale",
+        "--resume",
+    ]))
+    .unwrap();
+    assert_eq!(spec.url.as_deref(), Some("https://youtu.be/x"));
+    assert!(spec.resume);
+    let fresh = parse_headless_args(&args(&["epic 8-bit finale"])).unwrap();
+    assert!(!fresh.resume);
+}
+
+#[test]
 fn a_url_and_a_vibe_keep_the_reference_path() {
     let spec = parse_headless_args(&args(&["https://youtu.be/x", "epic 8-bit finale"])).unwrap();
     assert_eq!(spec.url.as_deref(), Some("https://youtu.be/x"));

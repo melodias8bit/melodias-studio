@@ -104,16 +104,12 @@ impl Config {
     pub fn from_env() -> Self {
         let file = FileConfig::load();
         Self {
-            audio_url: pick(
-                env("AUDIO_URL"),
-                file.audio_url,
-                "http://192.168.88.38:8090",
-            ),
+            audio_url: pick(env("AUDIO_URL"), file.audio_url, "http://ai.local:8090"),
             audio_model: pick(env("AUDIO_MODEL"), file.audio_model, "ace-step"),
-            sd_url: pick(env("SD_URL"), file.sd_url, "http://192.168.88.38:1234"),
-            llm_url: pick(env("LLM_URL"), file.llm_url, "http://192.168.88.38:8080"),
+            sd_url: pick(env("SD_URL"), file.sd_url, "http://ai.local:1234"),
+            llm_url: pick(env("LLM_URL"), file.llm_url, "http://ai.local:8080"),
             llm_model: pick(env("LLM_MODEL"), file.llm_model, "local"),
-            ssh_host: pick(env("SSH_HOST"), file.ssh_host, "root@192.168.88.38"),
+            ssh_host: pick(env("SSH_HOST"), file.ssh_host, "root@ai.local"),
             remote_ref_dir: pick(env("REMOTE_REF_DIR"), file.remote_ref_dir, "/models/ref"),
             out_dir: env("OUT_DIR")
                 .map(PathBuf::from)
@@ -166,7 +162,7 @@ impl Config {
             creative_model: pick(
                 env("CREATIVE_MODEL"),
                 file.creative_model,
-                "Qwen3-4B-Instruct-2507",
+                "Qwen3.6-35B-A3B",
             ),
             image_negative_prompt: pick(
                 env("IMAGE_NEGATIVE_PROMPT"),

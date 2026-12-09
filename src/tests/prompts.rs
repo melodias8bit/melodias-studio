@@ -48,6 +48,15 @@ fn judge_templates_keep_their_json_shapes() {
 }
 
 #[test]
+fn semantic_template_names_the_scene_checks() {
+    let rendered = image_semantic("volleyball final", "two players across a net", 3);
+    assert!(rendered.contains("Brief: volleyball final"));
+    assert!(rendered.contains("two players across a net"));
+    assert!(rendered.contains("You will receive 3 generated thumbnails"));
+    assert!(rendered.contains("object_position"));
+}
+
+#[test]
 fn retry_table_matches_the_hardcoded_vocabulary() {
     let patches = retry_patches();
     assert!(!patches.is_empty());

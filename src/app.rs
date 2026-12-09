@@ -17,6 +17,7 @@ use crate::pipeline::{self, Msg, STAGES, Selection, State};
 enum Field {
     Url,
     Vibe,
+    Cast,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,7 @@ struct App {
     url: String,
     vibe: String,
     field: Field,
+    cast: usize,
     states: Vec<State>,
     logs: Vec<String>,
     rx: Option<Receiver<Msg>>,
@@ -50,6 +52,7 @@ struct App {
     review: Option<Review>,
     splash_until: Instant,
     no_reference: bool,
+    resume: bool,
 }
 
 impl App {
@@ -59,6 +62,7 @@ impl App {
             url: String::new(),
             vibe: String::new(),
             field: Field::Url,
+            cast: 0,
             states: vec![State::Pending; STAGES.len()],
             logs: Vec::new(),
             rx: None,
@@ -70,6 +74,7 @@ impl App {
             review: None,
             splash_until: Instant::now() + Duration::from_millis(1500),
             no_reference: false,
+            resume: false,
         }
     }
 
@@ -77,7 +82,7 @@ impl App {
         if self.running {
             return;
         }
-        let spec = match run_spec(&self.url, &self.vibe, self.no_reference) {
+        let spec = match run_spec(&self.url, &self.vibe, self.no_reference, self.resume) {
             Ok(spec) => spec,
             Err(error) => {
                 self.summary = Some(format!("failed: {error}"));
@@ -92,8 +97,41 @@ impl App {
         self.review = None;
         self.running = true;
         self.open_log();
-        let decisions = pipeline::spawn(self.cfg.clone(), spec, tx);
+        let mut cfg = self.cfg.clone();
+        cfg.image_composition = self.cast_value();
+        let decisions = pipeline::spawn(cfg, spec, tx);
         self.decisions = Some(decisions);
+    }
+
+    /// Short labels for the cast selector. Index 0 is Auto (whatever
+    /// `IMAGE_COMPOSITION` resolved to); the rest map 1:1 to
+    /// `prompts/image_composition.toml`.
+    fn cast_label(&self) -> &'static str {
+        match self.cast {
+            1 => "Solo",
+            2 => "Duo",
+            3 => "Group",
+            4 => "Landscape",
+            _ => "Auto",
+        }
+    }
+
+    /// The `IMAGE_COMPOSITION` value this run will use.
+    fn cast_value(&self) -> String {
+        if self.cast == 0 {
+            return self.cfg.image_composition.clone();
+        }
+        crate::prompts::image_compositions()
+            .get(self.cast - 1)
+            .unwrap_or(&"auto")
+            .to_string()
+    }
+
+    fn cycle_cast(&mut self, delta: isize) {
+        const OPTIONS: usize = 5;
+        let next = (self.cast as isize + delta).rem_euclid(OPTIONS as isize);
+        self.cast = next as usize;
+        self.summary = None;
     }
 
     fn splash_active(&self) -> bool {
@@ -261,8 +299,13 @@ impl App {
 
 /// The TUI equivalent of the headless parser: an empty URL is allowed, and
 /// `no_reference` mirrors `--no-reference` so `AUDIO_REFERENCE` cannot silently
-/// turn an empty URL back into a referenced run.
-fn run_spec(url: &str, vibe: &str, no_reference: bool) -> Result<pipeline::RunSpec, String> {
+/// turn an empty URL back into a referenced run. `resume` mirrors `--resume`.
+fn run_spec(
+    url: &str,
+    vibe: &str,
+    no_reference: bool,
+    resume: bool,
+) -> Result<pipeline::RunSpec, String> {
     let vibe = vibe.trim();
     if vibe.is_empty() {
         return Err("the vibe cannot be empty".to_string());
@@ -279,6 +322,7 @@ fn run_spec(url: &str, vibe: &str, no_reference: bool) -> Result<pipeline::RunSp
         },
         vibe: vibe.to_string(),
         reference: !no_reference,
+        resume,
     })
 }
 
@@ -315,19 +359,30 @@ pub fn run(terminal: &mut DefaultTerminal, cfg: Config) -> std::io::Result<()> {
                     app.no_reference = !app.no_reference;
                     app.summary = None;
                 }
+                KeyCode::Char('u')
+                    if key.modifiers.contains(KeyModifiers::CONTROL) && !app.running =>
+                {
+                    app.resume = !app.resume;
+                    app.summary = None;
+                }
                 KeyCode::Tab => {
                     app.field = match app.field {
                         Field::Url => Field::Vibe,
-                        Field::Vibe => Field::Url,
+                        Field::Vibe => Field::Cast,
+                        Field::Cast => Field::Url,
                     }
                 }
-                KeyCode::Enter => {
-                    if app.field == Field::Url {
-                        app.field = Field::Vibe;
-                    } else {
-                        app.start();
-                    }
+                KeyCode::Left if app.field == Field::Cast && !app.running => {
+                    app.cycle_cast(-1);
                 }
+                KeyCode::Right if app.field == Field::Cast && !app.running => {
+                    app.cycle_cast(1);
+                }
+                KeyCode::Enter => match app.field {
+                    Field::Url => app.field = Field::Vibe,
+                    Field::Vibe => app.field = Field::Cast,
+                    Field::Cast => app.start(),
+                },
                 KeyCode::Backspace => match app.field {
                     Field::Url => {
                         app.url.pop();
@@ -335,10 +390,16 @@ pub fn run(terminal: &mut DefaultTerminal, cfg: Config) -> std::io::Result<()> {
                     Field::Vibe => {
                         app.vibe.pop();
                     }
+                    Field::Cast => {}
                 },
+                KeyCode::Char(digit @ '1'..='5') if app.field == Field::Cast && !app.running => {
+                    app.cast = (digit as u8 - b'1') as usize;
+                    app.summary = None;
+                }
                 KeyCode::Char(c) if !app.running => match app.field {
                     Field::Url => app.url.push(c),
                     Field::Vibe => app.vibe.push(c),
+                    Field::Cast => {}
                 },
                 _ => {}
             }
@@ -367,10 +428,13 @@ fn draw(frame: &mut Frame, app: &App) {
     .spacing(1)
     .areas(area);
 
-    let [url_area, vibe_area] =
-        Layout::horizontal([Constraint::Percentage(68), Constraint::Percentage(32)])
-            .spacing(1)
-            .areas(inputs_area);
+    let [url_area, vibe_area, cast_area] = Layout::horizontal([
+        Constraint::Percentage(48),
+        Constraint::Percentage(32),
+        Constraint::Percentage(20),
+    ])
+    .spacing(1)
+    .areas(inputs_area);
 
     draw_header(frame, app, header_area);
     let url_title = if app.no_reference {
@@ -380,6 +444,7 @@ fn draw(frame: &mut Frame, app: &App) {
     };
     draw_input(frame, app, url_area, Field::Url, url_title);
     draw_input(frame, app, vibe_area, Field::Vibe, "Vibe or concept");
+    draw_input(frame, app, cast_area, Field::Cast, "Cast");
     draw_gauge(frame, app, gauge_area);
     draw_body(frame, app, body_area);
     draw_status(frame, app, status_area);
@@ -418,11 +483,18 @@ fn draw_input(frame: &mut Frame, app: &App, area: Rect, field: Field, title: &st
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         ));
     let text = match field {
-        Field::Url => app.url.as_str(),
-        Field::Vibe => app.vibe.as_str(),
+        Field::Url => app.url.clone(),
+        Field::Vibe => app.vibe.clone(),
+        Field::Cast => {
+            if active {
+                format!("< {} >", app.cast_label())
+            } else {
+                app.cast_label().to_string()
+            }
+        }
     };
     let mut spans = vec![Span::raw(text)];
-    if active {
+    if active && field != Field::Cast {
         let cursor = if app.tick % 4 < 2 { "▏" } else { " " };
         spans.push(Span::styled(cursor, Style::default().fg(Color::Cyan)));
     }
@@ -633,17 +705,29 @@ fn draw_stages(frame: &mut Frame, app: &App, area: Rect) {
 
 fn draw_log(frame: &mut Frame, app: &App, area: Rect) {
     let height = area.height.saturating_sub(2) as usize;
-    let start = app.logs.len().saturating_sub(height);
-    let lines: Vec<Line> = if app.logs.is_empty() {
-        vec![Line::from(Span::styled(
+    let width = area.width.saturating_sub(2) as usize;
+    let mut expanded: Vec<Line> = Vec::new();
+    if app.logs.is_empty() {
+        expanded.push(Line::from(Span::styled(
             "No activity yet. Enter starts the run.",
             Style::default().fg(Color::DarkGray),
-        ))]
+        )));
     } else {
-        app.logs[start..]
-            .iter()
-            .map(|text| Line::from(Span::styled(text.as_str(), log_style(text))))
-            .collect()
+        for text in &app.logs {
+            let parts: Vec<&str> = text.split('\n').collect();
+            for (i, part) in parts.iter().enumerate() {
+                if i == 0 && is_stage_line(part) && !expanded.is_empty() {
+                    expanded.push(separator_line(width));
+                }
+                expanded.push(log_line(part));
+            }
+        }
+    }
+    let start = expanded.len().saturating_sub(height);
+    let lines = if expanded.is_empty() {
+        vec![]
+    } else {
+        expanded[start..].to_vec()
     };
     frame.render_widget(
         Paragraph::new(lines)
@@ -658,17 +742,152 @@ fn draw_log(frame: &mut Frame, app: &App, area: Rect) {
     );
 }
 
-fn log_style(text: &str) -> Style {
+fn is_stage_line(text: &str) -> bool {
+    text.starts_with("▶ ") || text.starts_with("✔ ") || text.starts_with("✖ ")
+}
+
+fn separator_line(width: usize) -> Line<'static> {
+    let rule: String = "─".repeat(width.max(8));
+    Line::from(Span::styled(rule, Style::default().fg(Color::DarkGray)))
+}
+
+fn log_line(text: &str) -> Line<'static> {
+    if text.is_empty() {
+        return Line::from("");
+    }
+    // Stage transitions get full-line treatment with a separator above.
+    if let Some(rest) = text.strip_prefix("▶ ") {
+        return Line::from(vec![
+            Span::styled(
+                "▶ ",
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                rest.to_string(),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]);
+    }
+    if let Some(rest) = text.strip_prefix("✔ ") {
+        return Line::from(vec![
+            Span::styled(
+                "✔ ",
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                rest.to_string(),
+                Style::default()
+                    .fg(Color::Green)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ]);
+    }
+    if let Some(rest) = text.strip_prefix("✖ ") {
+        return Line::from(vec![
+            Span::styled(
+                "✖ ",
+                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                rest.to_string(),
+                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            ),
+        ]);
+    }
+    if text.starts_with("- ") && text.contains("(skipped)") {
+        return Line::from(Span::styled(
+            text.to_string(),
+            Style::default().fg(Color::DarkGray),
+        ));
+    }
+    if let Some(rest) = text.strip_prefix("attempt ")
+        && let Some((num, _)) = rest.split_once(':')
+        && num.trim().parse::<u32>().is_ok()
+    {
+        let (head, tail) = text.split_at(text.find(':').unwrap_or(text.len()));
+        let tail_lower = tail.to_lowercase();
+        let tail_style = if tail_lower.contains("failed") || tail_lower.contains("error") {
+            Style::default().fg(Color::Red)
+        } else {
+            Style::default()
+        };
+        return Line::from(vec![
+            Span::styled(
+                head.to_string(),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(tail.to_string(), tail_style),
+        ]);
+    }
     let lower = text.to_lowercase();
     if lower.contains("failed") {
-        Style::default().fg(Color::Red)
-    } else if lower.starts_with("warning") {
-        Style::default().fg(Color::Yellow)
-    } else if lower.starts_with("thumbnail") || lower.starts_with("master") {
-        Style::default().fg(Color::Green)
-    } else {
-        Style::default()
+        return Line::from(Span::styled(
+            text.to_string(),
+            Style::default().fg(Color::Red),
+        ));
     }
+    if lower.starts_with("warning") {
+        return match text.split_once(':') {
+            Some((head, tail)) => Line::from(vec![
+                Span::styled(
+                    format!("{head}:"),
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(tail.to_string(), Style::default().fg(Color::Yellow)),
+            ]),
+            None => Line::from(Span::styled(
+                text.to_string(),
+                Style::default().fg(Color::Yellow),
+            )),
+        };
+    }
+    // Finding codes: [CODE bar N] message.
+    if let Some(tag_end) = text.strip_prefix('[').and_then(|_| text.find(']')) {
+        let (tag, rest) = text.split_at(tag_end + 1);
+        return Line::from(vec![
+            Span::styled(
+                tag.to_string(),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(rest.to_string(), Style::default()),
+        ]);
+    }
+    // Success artifact lines stay green, like before.
+    if lower.starts_with("thumbnail:") || lower.starts_with("video:") {
+        return Line::from(Span::styled(
+            text.to_string(),
+            Style::default().fg(Color::Green),
+        ));
+    }
+    // Generic "key: value" lines get a highlighted key.
+    if let Some(colon) = text.find(": ") {
+        let (head, _) = text.split_at(colon);
+        if !head.is_empty() && head.len() <= 24 && !head.contains("  ") {
+            let (head, tail) = text.split_at(colon);
+            return Line::from(vec![
+                Span::styled(
+                    head.to_string(),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(tail.to_string(), Style::default()),
+            ]);
+        }
+    }
+    Line::from(Span::styled(text.to_string(), Style::default()))
 }
 
 fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
@@ -703,10 +922,21 @@ fn draw_status(frame: &mut Frame, app: &App, area: Rect) {
         Line::from(vec![
             Span::styled(" Tab", key_style()),
             Span::styled(" field  ", hint_style()),
+            Span::styled(" ←/→", key_style()),
+            Span::styled(" cast  ", hint_style()),
             Span::styled(" Enter", key_style()),
             Span::styled(" next / run  ", hint_style()),
             Span::styled(" Ctrl+R", key_style()),
             Span::styled(" vibe-only  ", hint_style()),
+            Span::styled(" Ctrl+U", key_style()),
+            Span::styled(
+                if app.resume {
+                    " resume on  "
+                } else {
+                    " resume  "
+                },
+                hint_style(),
+            ),
             Span::styled(" Esc", key_style()),
             Span::styled(" quit", hint_style()),
         ])

@@ -24,10 +24,7 @@ fn composes_the_shared_body_and_hashtags() {
             .contains("stable-diffusion.cpp · MOSS-Image-SFT-UD-Q4_K_XL")
     );
     assert!(meta.description.contains("audio.cpp · ACE-Step"));
-    assert!(
-        meta.description
-            .contains("llama.cpp · Qwen3-4B-Instruct-2507")
-    );
+    assert!(meta.description.contains("llama.cpp · Qwen3.6-35B-A3B"));
     assert_eq!(
         meta.hashtags,
         vec![

@@ -6,13 +6,14 @@ description: End-to-end map of the melodias-studio generation run, covering the 
 # Melodias pipeline
 
 The pipeline turns a vibe plus an optional source URL into a complete run directory. It is a single
-linear function with one human decision in the middle. Any error aborts the run, and a run is never
-resumed; the output directory keeps whatever finished before the failure.
+linear function with one human decision in the middle. Any error aborts the run in place; the output
+directory keeps whatever finished before the failure, and `--resume` (headless) or `Ctrl+U` (TUI)
+reuses those saved stage outputs on the next run with the same vibe and URL.
 
 ## Control flow
 
 1. `main` parses args. No args opens the TUI, `<url> <vibe>` or `<vibe> [--no-reference]` runs
-   headless, and the remaining subcommands act on finished runs. `--headless` or a leading `--`
+   headless (both forms also accept `--resume`), and the remaining subcommands act on finished runs. `--headless` or a leading `--`
    forces the headless parser, so a subcommand word or a dash-leading string can be a vibe. A
    single URL is rejected, and the first of two positionals must look like a URL, so an
    unquoted multi-word vibe fails instead of becoming a `yt-dlp` download.
@@ -51,13 +52,13 @@ list from `STAGES.len()`, so do not hardcode the count outside the test assertio
 
 | # | Stage | What happens |
 | --- | --- | --- |
-| 1 | Image prompt | Starts `llm_start_cmd`, waits for llama-server, asks for the thumbnail prompt, asks for the YouTube title, intro and hashtags in the same loaded session, then runs the four Track A audio agents plus the orchestrator plus the structured Composition call (`MAX_COMPOSITION_REPAIRS = 2`, template fallback), keeps `image_negative_prompt` as the negative side; writes `work/composition.json` and `work/validation.json` |
+| 1 | Image prompt | Starts `llm_start_cmd`, waits for llama-server, asks for the thumbnail prompt, asks for the YouTube title, intro and hashtags in the same loaded session, then runs the four Track A audio agents plus the orchestrator plus the structured harmony call (`MAX_HARMONY_REPAIRS = 1`) and the structured motif call (`MAX_MOTIF_REPAIRS = 3`) with deterministic realization into exact notes; any of those calls failing aborts the run in stage 0, there is no template fallback in the pipeline; writes `work/composition.json` and `work/validation.json` |
 | 2 | Prepare image | Stops the LLM, starts `sd_start_cmd`, waits for sd-server |
-| 3 | Image pool | Generates `CANDIDATES` images, post-quantizes each to `IMAGE_COLORS` unique colors (ImageMagick, fail-open), scores each one, runs the image retry rounds, keeps the grown pool |
+| 3 | Image pool | Generates `CANDIDATES` images, post-quantizes each to `IMAGE_COLORS` unique colors (ImageMagick, fail-open), scores each one, runs the image retry rounds, keeps the grown pool. When the judge provider is configured, each batch also passes an images-only semantic gate for subject count, anatomy and spatial coherence; if every assessed candidate fails, the pool applies the `IMG_SEMANTIC` patch and regenerates, and no passing candidate after the retry budget fails the stage |
 | 4 | Download | `yt-dlp` downloads the source audio into `work/` (`Skipped` without a URL) |
 | 5 | Reference | Picks a window of the source, or normalizes `AUDIO_REFERENCE` when set (`Skipped` for vibe-only source window; the compose guide still exists) |
 | 6 | Upload | Pushes the reference to the GPU host with `scp` and returns the remote path (`Skipped` for vibe-only) |
-| 7 | Audio drafts | Stops sd-server and the LLM, starts `audio_start_cmd`, waits for ACE-Step, renders `work/composition-guide.wav` plus per-voice stems from stage 0 and conditions drafts on `guide.or(remote)`, scores them, runs the audio retry round |
+| 7 | Audio drafts | Stops sd-server and the LLM, starts `audio_start_cmd`, waits for ACE-Step, renders `work/composition-guide.wav` plus per-voice stems from stage 0, pushes the guide as `<slug>-guide.wav` and conditions drafts on that server-side path (`guide.or(remote)`), scores them, runs the audio retry round |
 | 8 | Review | Runs the optional judge, sends `Msg::Choose`, then blocks on `decisions.recv()` |
 | 9 | Final take | Generates the full-length track with the selected draft seed, then stops the audio server even if generation failed |
 | 10 | Master + save | Fade in/out, loudness normalization, 320 kbps MP3, copies `thumbnail.png` and `audio.mp3` into the run root |
@@ -81,6 +82,10 @@ generation. All prompt text in the pipeline comes from versioned files in `src/p
   `(100 - score) / 2 >= 8` instead of a strict high filter.
 - The same patch key is never applied twice. `AUD_HIGHS` and `AUD_CENTROID` share `AUD_TIMBRE`,
   so fixing one blocks the other.
+- The semantic image gate shares the image retry budget. A completed vision assessment with no
+  passing candidate applies `IMG_SEMANTIC` once and regenerates; a missing key or failed gate call
+  fails open, while no passing candidate after the shared budget fails the Image pool stage.
+  Default image selection prefers a semantic pass over a higher technical score.
 - The pool stops at `MAX_POOL = 9` per side so the review keys `1-9` still reach every candidate.
 - The loop stops for one of four reasons, recorded in `meta.retry.stop`: target reached, no
   patchable finding, pool full, or budget exhausted. A run that misses the target after the loop
@@ -115,7 +120,8 @@ output/<slug>/
   meta.json              written after the video, before history
   candidates/            image-NN.png and audio-NN.wav
   work/                  source, reference, take, master, score.json, judge/, video temp,
-                         plus composition.json, validation.json, composition-guide.wav and stem-*.wav
+                         plus composition.json, validation.json, composition-guide.wav and stem-*.wav,
+                         plus stage0.json and image-candidates.json (resume state)
 ```
 
 `meta.json` keys that other code depends on:
@@ -124,7 +130,7 @@ output/<slug>/
 - `image.size`, `image.steps`, `image.negative_prompt`, `image.candidates[]`, `image.selected`,
   `image.file`
 - `audio.model`, `audio.prompt`, `audio.negative_prompt`, `audio.draft`, `audio.final`,
-  `audio.master`, `audio.reference`, `audio.agents`, `audio.composition`, `audio.file`. `audio.reference` is the effective reference (`guide.or(remote)`), not `"none"` for vibe-only; the guide exists in every run. `audio.agents` holds the four agent texts, `audio.composition` the 16-bar Composition mode, file and validation summary; `source_url` is JSON null when no source was downloaded.
+  `audio.master`, `audio.reference`, `audio.agents`, `audio.composition`, `audio.file`. `audio.reference` is the effective draft reference (`guide.or(remote)`, with the guide pushed as `<slug>-guide.wav`), not `"none"` for vibe-only; the guide exists in every run. `audio.agents` holds the four agent texts, `audio.composition` the 16-bar Composition mode, file and validation summary; `source_url` is JSON null when no source was downloaded.
 - `video.file`, `video.size`, `video.renderer`, `video.particles`, `video.preset`
   (`id`, `particles`, `zoom`, `waveform`, `reason`)
 - `youtube.title`, `youtube.description`, `youtube.hashtags`, `youtube.file`, `youtube.tags`
@@ -133,9 +139,19 @@ output/<slug>/
   `retry.patches[]`
 - `judge`
 
-Candidate entries keep `file`, `seed`, `prompt`, `negative_prompt` and `references`. That is what
+Candidate entries keep `file`, `seed`, `prompt`, `negative_prompt`, `references`, `semantic_pass`
+and `semantic_defects`. That is what
 `melodias image` replays, so a patch applied during a retry is reproducible without the config
 file.
+
+Resume state: stage 0 saves its LLM outputs to `work/stage0.json`, and the finished image pool
+saves `work/image-candidates.json` (file name, seed, prompt, negative, references and semantic
+gate result; scores are recomputed from the candidate files on load). With `RunSpec.resume` set (`--resume` headless,
+`Ctrl+U` in the TUI), `run()` reuses each artifact whose vibe and URL match the request,
+revalidates `work/composition.json`, skips Download and Reference when `work/reference.wav`
+exists, and continues at the first missing stage. A resumed pool whose candidates all fail the
+semantic gate is regenerated instead of reused. A state file from another vibe or URL, or a
+manifest naming a deleted candidate, fails loudly. Without the flag nothing is reused.
 
 `melodias youtube <dir>` writes `youtube.txt` and `meta.youtube` for a finished run without a
 GPU, using the static template built from the vibe. It keeps an existing `youtube.txt` or the

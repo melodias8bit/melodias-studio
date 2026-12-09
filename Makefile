@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 CARGO ?= cargo
-SSH_HOST ?= root@192.168.88.38
+SSH_HOST ?= root@ai.local
 REMOTE_BIN_DIR ?= /home/ubuntu/bin
 REMOTE_CONFIG_DIR ?= /home/ubuntu
 LOG_DIR ?= output

@@ -35,12 +35,14 @@ pub enum State {
 }
 
 /// What the caller asked for before the reference is resolved: a vibe, an
-/// optional source URL and whether a reference may be used at all.
+/// optional source URL, whether a reference may be used at all, and whether
+/// saved stage outputs in the run directory may be reused (`--resume`).
 #[derive(Clone, Debug)]
 pub struct RunSpec {
     pub url: Option<String>,
     pub vibe: String,
     pub reference: bool,
+    pub resume: bool,
 }
 
 /// How the run gets its timbre reference. `Source` downloads the URL first,
@@ -106,6 +108,210 @@ fn existing_run_warning(root: &Path) -> Option<String> {
             "warning: {} already has a run; this one replaces its files",
             root.display()
         )
+    })
+}
+
+/// Per-agent texts in serializable form, mirroring `clients::AgentOutputs`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct AgentState {
+    harmony: String,
+    melody: String,
+    rhythm: String,
+    production: String,
+}
+
+impl From<&clients::AgentOutputs> for AgentState {
+    fn from(agents: &clients::AgentOutputs) -> Self {
+        Self {
+            harmony: agents.harmony.clone(),
+            melody: agents.melody.clone(),
+            rhythm: agents.rhythm.clone(),
+            production: agents.production.clone(),
+        }
+    }
+}
+
+impl From<AgentState> for clients::AgentOutputs {
+    fn from(state: AgentState) -> Self {
+        Self {
+            harmony: state.harmony,
+            melody: state.melody,
+            rhythm: state.rhythm,
+            production: state.production,
+        }
+    }
+}
+
+/// Stage 0 outputs persisted for `--resume`: everything the LLM produced
+/// before the GPU-heavy stages, so a rerun can skip the whole first stage.
+/// The composition itself lives in `work/composition.json` next to it.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Stage0State {
+    vibe: String,
+    url: Option<String>,
+    image_prompt: String,
+    youtube: Option<youtube::Draft>,
+    arrangement: String,
+    agents: AgentState,
+}
+
+fn save_stage0_state(
+    work: &Path,
+    spec: &RunSpec,
+    image_prompt: &str,
+    youtube: &Option<youtube::Draft>,
+    arrangement: &str,
+    agents: &clients::AgentOutputs,
+) -> Result<()> {
+    let state = Stage0State {
+        vibe: spec.vibe.clone(),
+        url: spec.url.clone(),
+        image_prompt: image_prompt.to_string(),
+        youtube: youtube.clone(),
+        arrangement: arrangement.to_string(),
+        agents: agents.into(),
+    };
+    std::fs::write(work.join("stage0.json"), serde_json::to_vec_pretty(&state)?)
+        .context("writing work/stage0.json")
+}
+
+/// Saved stage 0 outputs, or `None` when no earlier run saved them. A state
+/// file that names another vibe or reference URL fails loudly: reusing it
+/// would silently mix two runs in one output directory.
+fn load_stage0_state(work: &Path, spec: &RunSpec) -> Result<Option<Stage0State>> {
+    let path = work.join("stage0.json");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&path).context("reading work/stage0.json")?;
+    let state: Stage0State = serde_json::from_str(&text).context("parsing work/stage0.json")?;
+    if state.vibe != spec.vibe || state.url != spec.url {
+        anyhow::bail!(
+            "work/stage0.json belongs to a different vibe or reference URL; rerun without --resume to start over"
+        );
+    }
+    Ok(Some(state))
+}
+
+/// One image candidate in the pool manifest: the file name inside the
+/// candidates directory plus everything needed to rebuild its `Scored`
+/// entry without regenerating it. Scores are re-derived from the file.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ImageCandidateState {
+    file: String,
+    seed: u32,
+    prompt: String,
+    negative: String,
+    references: Vec<String>,
+    #[serde(default)]
+    semantic_pass: Option<bool>,
+    #[serde(default)]
+    semantic_defects: Vec<String>,
+}
+
+fn save_image_manifest(work: &Path, pool: &[Scored]) -> Result<()> {
+    let items: Vec<ImageCandidateState> = pool
+        .iter()
+        .map(|item| ImageCandidateState {
+            file: item
+                .candidate
+                .file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            seed: item.candidate.seed,
+            prompt: item.prompt.clone(),
+            negative: item.negative.clone(),
+            references: item
+                .references
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect(),
+            semantic_pass: item.semantic_pass,
+            semantic_defects: item.semantic_defects.clone(),
+        })
+        .collect();
+    std::fs::write(
+        work.join("image-candidates.json"),
+        serde_json::to_vec_pretty(&items)?,
+    )
+    .context("writing work/image-candidates.json")
+}
+
+/// The saved image pool, or `None` when the pool never completed. Scores
+/// are recomputed from the candidate files, so the manifest cannot drift
+/// from the bytes on disk; a missing candidate file fails loudly.
+fn load_image_manifest(work: &Path, dir: &Path) -> Result<Option<Vec<Scored>>> {
+    let path = work.join("image-candidates.json");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&path).context("reading work/image-candidates.json")?;
+    let items: Vec<ImageCandidateState> =
+        serde_json::from_str(&text).context("parsing work/image-candidates.json")?;
+    let mut scored = Vec::with_capacity(items.len());
+    for item in items {
+        let file = dir.join(&item.file);
+        if !file.is_file() {
+            anyhow::bail!(
+                "work/image-candidates.json names a missing candidate {}; rerun without --resume",
+                file.display()
+            );
+        }
+        let side = score::gated_image_side(&file).ok().map(|(side, _)| side);
+        scored.push(Scored {
+            candidate: Candidate {
+                file,
+                seed: item.seed,
+            },
+            side,
+            prompt: item.prompt,
+            negative: item.negative,
+            references: item.references.iter().map(PathBuf::from).collect(),
+            semantic_pass: item.semantic_pass,
+            semantic_defects: item.semantic_defects,
+        });
+    }
+    Ok(Some(scored))
+}
+
+/// The saved composition revalidated, with the same `meta.json` block a
+/// fresh stage 0 would produce. A composition that no longer validates
+/// fails loudly instead of conditioning drafts on a stale loop.
+fn load_composition(work: &Path) -> Result<ComposedRun> {
+    let text = std::fs::read_to_string(work.join("composition.json"))
+        .context("reading work/composition.json")?;
+    let composition: crate::compose::model::Composition =
+        serde_json::from_str(&text).context("parsing work/composition.json")?;
+    let report = crate::compose::validate::validate(&composition);
+    if !report.is_clean() {
+        anyhow::bail!(
+            "the saved composition in work/composition.json no longer validates; rerun without --resume"
+        );
+    }
+    Ok(ComposedRun {
+        meta: composition_meta(work, &composition, &report),
+        composition,
+    })
+}
+
+/// The `meta.json` composition block, shared by a fresh stage 0 and a
+/// resumed one so both runs record identical provenance.
+fn composition_meta(
+    work: &Path,
+    composition: &crate::compose::model::Composition,
+    report: &crate::compose::validate::Report,
+) -> serde_json::Value {
+    serde_json::json!({
+        "mode": "agents",
+        "bars": composition.total_bars,
+        "key": composition.key,
+        "tempo_bpm": composition.tempo_bpm,
+        "file": work.join("composition.json").display().to_string(),
+        "validation": {
+            "clean": true,
+            "rules_passed": report.passed,
+        },
     })
 }
 
@@ -221,6 +427,10 @@ fn run(
     let plan = reference_plan(cfg, spec);
 
     log(tx, format!("working in {}", root.display()));
+    // Record the exact embedded prompt versions first: a failed run leaves
+    // no meta.json, and without this line there is no way to tell which
+    // binary (and which prompt iteration) produced a dead log.
+    log(tx, format!("prompts: {}", prompts::prompt_versions_json()));
     if let Some(warning) = existing_run_warning(&root) {
         log(tx, warning);
     }
@@ -234,7 +444,9 @@ fn run(
     let tools = match &plan {
         ReferencePlan::None => media::Preflight {
             download: false,
-            upload: false,
+            // The composition guide is pushed for the drafts in every mode,
+            // so a remote run needs the upload tools even without a source.
+            upload: true,
         },
         ReferencePlan::Source(_) => media::Preflight {
             download: true,
@@ -282,44 +494,76 @@ fn run(
     // The LLM writes the thumbnail prompt while it still owns the GPU. It also
     // writes the YouTube copy and the audio arrangement here so no other stage
     // pays for a second load. The arrangement is five small calls (four
-    // specialist agents plus the orchestrator); any failure falls back to
-    // the local keyword template, never to a partial merge.
+    // specialist agents plus the orchestrator); any failure aborts the run,
+    // never a partial merge.
+    let resumed_stage0 = if spec.resume {
+        load_stage0_state(&work, spec)?
+    } else {
+        None
+    };
+    if spec.resume && resumed_stage0.is_none() {
+        log(tx, "resume: no saved stage 0 state, running from the top");
+    }
     let (image_prompt_text, youtube_draft, audio_arrangement_pair, audio_agents, composition) =
-        step(tx, 0, || {
-            media::ssh_run(cfg, &cfg.llm_start_cmd)?;
-            clients::wait_llm(cfg, Duration::from_secs(180))?;
-            let prompt = clients::ask_image_prompt(cfg, vibe)?;
-            let youtube = match clients::ask_youtube(cfg, vibe) {
-                Ok(draft) => Some(draft),
-                Err(error) => {
-                    log(
-                        tx,
-                        format!("youtube: keeping the static template: {error:#}"),
-                    );
-                    None
+        if let Some(state) = resumed_stage0 {
+            skip(tx, 0);
+            log(tx, "resume: reusing the saved stage 0 outputs");
+            let agent_outputs: clients::AgentOutputs = state.agents.into();
+            let composed = load_composition(&work)?;
+            (
+                state.image_prompt,
+                state.youtube,
+                Some((state.arrangement, agent_outputs.clone())),
+                agents_json(&agent_outputs),
+                Some(composed),
+            )
+        } else {
+            let stage0 = step(tx, 0, || {
+                media::ssh_run(cfg, &cfg.llm_start_cmd)?;
+                clients::wait_llm(cfg, Duration::from_secs(180))?;
+                let prompt = clients::ask_image_prompt(cfg, vibe)?;
+                let youtube =
+                    Some(clients::ask_youtube(cfg, vibe).context("the YouTube copy failed")?);
+                let (agents, arrangement) = match clients::ask_audio_arrangement(cfg, vibe) {
+                    Ok(result) => (
+                        agents_json(&result.agents),
+                        Some((result.merged, result.agents)),
+                    ),
+                    Err(error) => {
+                        anyhow::bail!("arrangement agents failed: {error:#}");
+                    }
+                };
+                // Track B, phase 3: the same LLM session also writes a validated
+                // symbolic loop. Any failure aborts the run here, in stage 0,
+                // before the GPU image and audio work, so a broken agentic path
+                // never pays for a full run on fallback content.
+                let composition = Some(build_composition(cfg, vibe, &arrangement, &work, tx)?);
+                Ok((prompt, youtube, arrangement, agents, composition))
+            });
+            // Stage 0 owns the LLM: when it fails, stop the server the step
+            // started, or it keeps holding the GPU after the abort.
+            match stage0 {
+                Ok(values) => {
+                    // Persist stage 0 so a later `--resume` can skip the whole
+                    // LLM stage; a failed save only costs that convenience.
+                    if let Some((merged, agents)) = &values.2
+                        && let Err(error) =
+                            save_stage0_state(&work, spec, &values.0, &values.1, merged, agents)
+                    {
+                        log(
+                            tx,
+                            format!("warning: could not save the resume state: {error:#}"),
+                        );
+                    }
+                    values
                 }
-            };
-            let (agents, arrangement) = match clients::ask_audio_arrangement(cfg, vibe) {
-                Ok(result) => (
-                    agents_json(Some(&result.agents), None),
-                    Some((result.merged, result.agents)),
-                ),
                 Err(error) => {
-                    let reason = format!("{error:#}");
-                    log(
-                        tx,
-                        format!("arrangement: keeping the local template: {reason}"),
-                    );
-                    (agents_json(None, Some(&reason)), None)
+                    log(tx, "stopping the LLM after the stage 0 failure");
+                    let _ = media::ssh_run(cfg, &cfg.llm_stop_cmd);
+                    return Err(error);
                 }
-            };
-            // Track B, phase 3: the same LLM session also writes a validated
-            // symbolic loop. The builder repairs against its own findings;
-            // the template stands in when the model is gone or the JSON never
-            // validates, so the run never blocks on theory.
-            let composition = Some(build_composition(cfg, vibe, &arrangement, &work, tx)?);
-            Ok((prompt, youtube, arrangement, agents, composition))
-        })?;
+            }
+        };
     let audio_arrangement = audio_arrangement_pair.map(|(merged, _)| merged);
     let mut image_prompt = retry::Prompt::new(image_prompt_text, cfg.image_negative_prompt.clone());
     let youtube_models = youtube::Models {
@@ -338,17 +582,107 @@ fn run(
     })?;
 
     let image_started = std::time::Instant::now();
-    let (image_scored, image_patches, image_rounds, image_reason) = step(tx, 2, || {
-        image_pool(
-            cfg,
-            tx,
-            &candidates_dir,
-            &mut image_prompt,
-            image_seed,
-            count as usize,
-            &image_references,
-        )
-    })?;
+    let resumed_images = if spec.resume {
+        load_image_manifest(&work, &candidates_dir)?
+    } else {
+        None
+    };
+    let (image_scored, image_patches, image_rounds, image_reason) = if let Some(mut scored) =
+        resumed_images
+    {
+        // Pools saved before the semantic gate have no result stored. Assess
+        // them once instead of silently bypassing the gate. A resumed pool
+        // with no passing candidate is not reused: regenerate it while the
+        // saved stage 0 outputs still spare the LLM work.
+        let mut regenerate = false;
+        if judge::enabled(cfg) {
+            if scored.iter().any(|item| item.semantic_pass.is_none()) {
+                let assessed = assess_image_batch(
+                    cfg,
+                    tx,
+                    vibe,
+                    &image_prompt.positive,
+                    &work,
+                    &mut scored,
+                    0,
+                );
+                if assessed {
+                    if has_semantic_pass(&scored) {
+                        if let Err(error) = save_image_manifest(&work, &scored) {
+                            log(
+                                tx,
+                                format!("warning: could not save the image manifest: {error:#}"),
+                            );
+                        }
+                    } else {
+                        regenerate = true;
+                    }
+                }
+            } else if semantic_pool_failed(&scored) {
+                regenerate = true;
+            }
+        }
+        if regenerate {
+            log(
+                tx,
+                format!(
+                    "resume: saved image pool failed the semantic gate ({}); regenerating it",
+                    semantic_failure_summary(&scored)
+                ),
+            );
+            let pool = step(tx, 2, || {
+                image_pool(ImagePool {
+                    cfg,
+                    tx,
+                    dir: &candidates_dir,
+                    work: &work,
+                    vibe,
+                    prompt: &mut image_prompt,
+                    seed: image_seed,
+                    count: count as usize,
+                    refs: &image_references,
+                })
+            })?;
+            if let Err(error) = save_image_manifest(&work, &pool.0) {
+                log(
+                    tx,
+                    format!("warning: could not save the image manifest: {error:#}"),
+                );
+            }
+            pool
+        } else {
+            skip(tx, 2);
+            log(
+                tx,
+                format!("resume: reusing {} saved image candidates", scored.len()),
+            );
+            log_image_best(tx, &scored);
+            (scored, Vec::new(), 0, "resumed".to_string())
+        }
+    } else {
+        let pool = step(tx, 2, || {
+            image_pool(ImagePool {
+                cfg,
+                tx,
+                dir: &candidates_dir,
+                work: &work,
+                vibe,
+                prompt: &mut image_prompt,
+                seed: image_seed,
+                count: count as usize,
+                refs: &image_references,
+            })
+        })?;
+        // Persist the pool so a later `--resume` can skip regenerating
+        // it; a failed save only costs that convenience.
+        if let Err(error) = save_image_manifest(&work, &pool.0) {
+            log(
+                tx,
+                format!("warning: could not save the image manifest: {error:#}"),
+            );
+        }
+        pool
+    };
     let images: Vec<Candidate> = image_scored
         .iter()
         .map(|item| item.candidate.clone())
@@ -372,9 +706,17 @@ fn run(
             None
         }
         ReferencePlan::Source(url) => {
-            let source = step(tx, 3, || media::download_audio(url, &work))?;
-            log(tx, format!("source: {}", source.display()));
-            let reference = step(tx, 4, || media::pick_reference(cfg, &source, &work))?;
+            let reference_file = work.join("reference.wav");
+            let reference = if spec.resume && reference_file.is_file() {
+                skip(tx, 3);
+                skip(tx, 4);
+                log(tx, "resume: reusing the saved reference window");
+                reference_file
+            } else {
+                let source = step(tx, 3, || media::download_audio(url, &work))?;
+                log(tx, format!("source: {}", source.display()));
+                step(tx, 4, || media::pick_reference(cfg, &source, &work))?
+            };
             log(
                 tx,
                 format!(
@@ -389,9 +731,16 @@ fn run(
         }
         ReferencePlan::Local(path) => {
             skip(tx, 3);
-            let reference = step(tx, 4, || {
-                media::prepare_reference(path, &work, cfg.reference_sec)
-            })?;
+            let reference_file = work.join("reference.wav");
+            let reference = if spec.resume && reference_file.is_file() {
+                skip(tx, 4);
+                log(tx, "resume: reusing the saved reference window");
+                reference_file
+            } else {
+                step(tx, 4, || {
+                    media::prepare_reference(path, &work, cfg.reference_sec)
+                })?
+            };
             log(
                 tx,
                 format!(
@@ -428,7 +777,18 @@ fn run(
     if let Some(path) = &guide {
         log(tx, format!("composition guide: {}", path.display()));
     }
-    let guide_str = guide.as_ref().map(|path| path.display().to_string());
+    // The audio server opens `reference_audio` as a path on the GPU host, so
+    // the guide must be pushed like the source window; handing it the local
+    // client path makes every draft fail with a server 500. The guide keeps
+    // its own remote name so it never overwrites the source reference.
+    let guide_str = match &guide {
+        Some(path) => {
+            let remote_guide = media::push_reference(cfg, path, &format!("{slug}-guide"))?;
+            log(tx, format!("remote guide: {remote_guide}"));
+            Some(remote_guide)
+        }
+        None => None,
+    };
     let drafts_result = step(tx, 6, || {
         // The timbre reference pushes ACE-Step past what fits next to the 4B,
         // so both the image model and the LLM go away before the audio stage.
@@ -469,11 +829,11 @@ fn run(
         audios: audios.clone(),
     };
     let default = Selection {
-        image: best_index(&image_scored).unwrap_or(0),
+        image: image_best_index(&image_scored).unwrap_or(0),
         audio: best_index(&audio_scored).unwrap_or(0),
     };
     let deterministic = findings_brief(&image_scored, &audio_scored);
-    let (selection, judge_summary) = step(tx, 7, || {
+    let review = step(tx, 7, || {
         let mut suggestion = None;
         let mut summary = None;
         let mut note = None;
@@ -530,7 +890,17 @@ fn run(
         let _ = tx.send(Msg::Choose(request));
         let selection = decisions.recv().context("the review was cancelled")?;
         Ok((selection, summary))
-    })?;
+    });
+    // The audio server stays loaded through the review: when it is cancelled,
+    // stop the server the drafts stage started, or it keeps holding the GPU.
+    let (selection, judge_summary) = match review {
+        Ok(values) => values,
+        Err(error) => {
+            log(tx, "stopping the audio server after the cancelled review");
+            let _ = media::ssh_run(cfg, &cfg.audio_stop_cmd);
+            return Err(error);
+        }
+    };
     let selected_image = images
         .get(selection.image)
         .context("the selected image does not exist")?;
@@ -633,6 +1003,8 @@ fn run(
                         .iter()
                         .map(|path| path.display().to_string())
                         .collect::<Vec<_>>(),
+                    "semantic_pass": item.semantic_pass,
+                    "semantic_defects": item.semantic_defects,
                 })
             })
             .collect();
@@ -775,13 +1147,16 @@ fn video_entry(
 
 /// A candidate with its deterministic score, when scoring did not fail, and
 /// the prompt that produced it. The prompt is per candidate because a retry
-/// round can change it.
+/// round can change it. Image candidates also carry the semantic gate result
+/// when the vision judge was available; audio candidates leave it unset.
 struct Scored {
     candidate: Candidate,
     side: Option<score::SideScore>,
     prompt: String,
     negative: String,
     references: Vec<PathBuf>,
+    semantic_pass: Option<bool>,
+    semantic_defects: Vec<String>,
 }
 
 fn best_index(pool: &[Scored]) -> Option<usize> {
@@ -802,13 +1177,60 @@ fn best_index(pool: &[Scored]) -> Option<usize> {
     best
 }
 
+/// Image selection prefers a semantic pass over a higher technical score:
+/// palette and contrast cannot see a broken hand or a limb through a prop.
+/// When no candidate was assessed, or none passed, this falls back to the
+/// technical ranking so the review still has a default.
+fn image_best_index(pool: &[Scored]) -> Option<usize> {
+    if !pool.iter().any(|item| item.semantic_pass == Some(true)) {
+        return best_index(pool);
+    }
+    let mut best: Option<usize> = None;
+    for (index, item) in pool.iter().enumerate() {
+        if item.semantic_pass != Some(true) {
+            continue;
+        }
+        let score = item.side.as_ref().map_or(f64::MIN, |side| side.score);
+        let better = best.is_none_or(|current: usize| {
+            score
+                > pool[current]
+                    .side
+                    .as_ref()
+                    .map_or(f64::MIN, |side| side.score)
+        });
+        if better {
+            best = Some(index);
+        }
+    }
+    best.or_else(|| {
+        pool.iter()
+            .position(|item| item.semantic_pass == Some(true))
+    })
+}
+
+fn has_semantic_pass(pool: &[Scored]) -> bool {
+    pool.iter().any(|item| item.semantic_pass == Some(true))
+}
+
+fn semantic_pool_failed(pool: &[Scored]) -> bool {
+    !pool.is_empty() && pool.iter().all(|item| item.semantic_pass == Some(false))
+}
+
 /// Eight points of the 66-point audio side, in normalized terms.
 fn audio_lost_enough(score: f64) -> bool {
     (100.0 - score) / 2.0 >= 8.0
 }
 
 fn log_best(tx: &Sender<Msg>, label: &str, pool: &[Scored]) {
-    if let Some(index) = best_index(pool)
+    log_best_at(tx, label, pool, best_index(pool));
+}
+
+fn log_image_best(tx: &Sender<Msg>, pool: &[Scored]) {
+    log_best_at(tx, "image", pool, image_best_index(pool));
+}
+
+fn log_best_at(tx: &Sender<Msg>, label: &str, pool: &[Scored], index: Option<usize>) {
+    if let Some(index) = index
         && let Some(side) = &pool[index].side
     {
         let name = pool[index]
@@ -885,6 +1307,8 @@ fn generate_images(round: ImageRound<'_>) -> Result<Vec<Scored>> {
             prompt: round.prompt.positive.clone(),
             negative: round.prompt.negative.clone(),
             references: round.references.to_vec(),
+            semantic_pass: None,
+            semantic_defects: Vec::new(),
         };
         match score::gated_image_side(&item.candidate.file) {
             Ok((side, gates)) if gates.is_empty() => item.side = Some(side),
@@ -963,6 +1387,8 @@ fn generate_drafts(round: AudioRound<'_>) -> Result<Vec<Scored>> {
             prompt: round.prompt.positive.clone(),
             negative: round.prompt.negative.clone(),
             references: Vec::new(),
+            semantic_pass: None,
+            semantic_defects: Vec::new(),
         };
         match score::gated_draft_side(
             &item.candidate.file,
@@ -996,17 +1422,90 @@ fn generate_drafts(round: AudioRound<'_>) -> Result<Vec<Scored>> {
     Ok(scored)
 }
 
-/// Generates the image pool and retries it while sd-server is still up. The
-/// best candidate of the grown pool is kept; the review sees all of them.
-fn image_pool(
+/// Runs the vision gate over one freshly generated batch and records the
+/// result on each candidate. Returns false when the gate was available at
+/// entry but the call failed; the caller then keeps the technical pool,
+/// matching the judge's fail-open rule.
+fn assess_image_batch(
     cfg: &Config,
     tx: &Sender<Msg>,
-    dir: &Path,
-    prompt: &mut retry::Prompt,
+    vibe: &str,
+    image_prompt: &str,
+    work: &Path,
+    pool: &mut [Scored],
+    start: usize,
+) -> bool {
+    let candidates: Vec<Candidate> = pool.iter().map(|item| item.candidate.clone()).collect();
+    match judge::assess_images(cfg, vibe, image_prompt, &candidates, work) {
+        Ok(assessments) => {
+            for (offset, (item, assessment)) in pool.iter_mut().zip(&assessments).enumerate() {
+                item.semantic_pass = Some(assessment.pass);
+                item.semantic_defects = assessment.defects.clone();
+                if assessment.pass {
+                    log(tx, format!("semantic image {}: pass", start + offset + 1));
+                } else {
+                    log(
+                        tx,
+                        format!(
+                            "semantic image {}: fail ({}) {}",
+                            start + offset + 1,
+                            assessment.defects.join(", "),
+                            assessment.reason
+                        ),
+                    );
+                }
+            }
+            true
+        }
+        Err(error) => {
+            log(
+                tx,
+                format!("semantic image gate: failed, keeping the technical pool: {error:#}"),
+            );
+            false
+        }
+    }
+}
+
+fn semantic_failure_summary(pool: &[Scored]) -> String {
+    pool.iter()
+        .enumerate()
+        .filter(|(_, item)| item.semantic_pass == Some(false))
+        .take(3)
+        .map(|(index, item)| format!("image {}: {}", index + 1, item.semantic_defects.join(", ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+struct ImagePool<'a> {
+    cfg: &'a Config,
+    tx: &'a Sender<Msg>,
+    dir: &'a Path,
+    work: &'a Path,
+    vibe: &'a str,
+    prompt: &'a mut retry::Prompt,
     seed: u32,
     count: usize,
-    refs: &[PathBuf],
-) -> Result<(Vec<Scored>, Vec<retry::Applied>, u32, String)> {
+    refs: &'a [PathBuf],
+}
+
+/// Generates the image pool and retries it while sd-server is still up. The
+/// deterministic rubric ranks palette and readability; the semantic gate then
+/// checks whether any candidate is visibly coherent. When every assessed
+/// candidate fails, the pool regenerates with a layout patch before the run
+/// is allowed to spend time on audio.
+fn image_pool(request: ImagePool<'_>) -> Result<(Vec<Scored>, Vec<retry::Applied>, u32, String)> {
+    let ImagePool {
+        cfg,
+        tx,
+        dir,
+        work,
+        vibe,
+        prompt,
+        seed,
+        count,
+        refs,
+    } = request;
     let budget = cfg.score_rounds.min(retry::IMAGE_ROUNDS);
     let reference_count = cfg.image_reference_count as usize;
     let initial_refs = references::pick(refs, 0, reference_count);
@@ -1028,10 +1527,78 @@ fn image_pool(
     } else {
         String::new()
     };
-    log_best(tx, "image", &pool);
+    let mut semantic_gate = judge::enabled(cfg);
+    if semantic_gate {
+        semantic_gate = assess_image_batch(cfg, tx, vibe, &prompt.positive, work, &mut pool, 0);
+    } else if cfg.judge_enabled {
+        log(
+            tx,
+            format!(
+                "semantic image gate: no API key for {}, using the technical pool only",
+                judge::describe(cfg)
+            ),
+        );
+    } else {
+        log(
+            tx,
+            "semantic image gate: disabled, using the technical pool only",
+        );
+    }
+    log_image_best(tx, &pool);
 
-    for round in 1..=budget {
-        let Some(best) = best_index(&pool) else {
+    if semantic_gate && !has_semantic_pass(&pool) {
+        let semantic_patch = retry::patch_for("IMG_SEMANTIC");
+        while rounds < budget && pool.len() < MAX_POOL {
+            rounds += 1;
+            if let Some(patch) = semantic_patch
+                && used.insert(patch.key)
+            {
+                patches.push(prompt.apply(patch, "IMG_SEMANTIC"));
+            }
+            let add = count.min(MAX_POOL - pool.len());
+            let start = pool.len();
+            log(
+                tx,
+                format!(
+                    "semantic image retry {rounds}/{budget}: no candidate passed, {add} new candidate(s)"
+                ),
+            );
+            let retry_refs =
+                references::pick(refs, rounds as usize * reference_count, reference_count);
+            pool.extend(generate_images(ImageRound {
+                cfg,
+                tx,
+                dir,
+                prompt,
+                seed,
+                start,
+                count: add,
+                references: &retry_refs,
+            })?);
+            semantic_gate = assess_image_batch(
+                cfg,
+                tx,
+                vibe,
+                &prompt.positive,
+                work,
+                &mut pool[start..],
+                start,
+            );
+            log_image_best(tx, &pool);
+            if !semantic_gate || has_semantic_pass(&pool) {
+                break;
+            }
+        }
+        if semantic_gate && !has_semantic_pass(&pool) {
+            anyhow::bail!(
+                "semantic image gate: no candidate passed after {rounds} retry round(s); {}",
+                semantic_failure_summary(&pool)
+            );
+        }
+    }
+
+    for round in (rounds + 1)..=budget {
+        let Some(best) = image_best_index(&pool) else {
             reason = "no image candidate could be scored".to_string();
             break;
         };
@@ -1062,23 +1629,35 @@ fn image_pool(
         );
         let retry_refs =
             references::pick(refs, (round as usize) * reference_count, reference_count);
+        let start = pool.len();
         pool.extend(generate_images(ImageRound {
             cfg,
             tx,
             dir,
             prompt,
             seed,
-            start: pool.len(),
+            start,
             count: add,
             references: &retry_refs,
         })?);
         patches.push(applied);
         rounds = round;
-        log_best(tx, "image", &pool);
+        if semantic_gate {
+            semantic_gate = assess_image_batch(
+                cfg,
+                tx,
+                vibe,
+                &prompt.positive,
+                work,
+                &mut pool[start..],
+                start,
+            );
+        }
+        log_image_best(tx, &pool);
     }
 
     if reason.is_empty() {
-        reason = match best_index(&pool).and_then(|index| pool[index].side.as_ref()) {
+        reason = match image_best_index(&pool).and_then(|index| pool[index].side.as_ref()) {
             Some(side) if side.score >= score::TARGET_TECHNICAL => {
                 format!("the best image scores {:.1}", side.score)
             }
@@ -1243,8 +1822,10 @@ struct HistoryInput<'a> {
     stop: &'a str,
 }
 
-/// Scores the finished run and appends it to the local database. Failures are
-/// logged and never abort the run, the same way the judge fails open.
+/// Scores the finished run and appends it to the local database. A failure
+/// here is one loud log line and never aborts the run: the artifacts are
+/// already valid at that point, and only the cloud judge is allowed to
+/// fail open mid-run.
 fn record_history(cfg: &Config, tx: &Sender<Msg>, input: HistoryInput<'_>) {
     log(tx, "history: scoring the run for the local database");
     let result = (|| -> Result<(i64, score::RunScore, String)> {
@@ -1349,9 +1930,11 @@ pub fn slugify(text: &str) -> String {
     }
 }
 
-/// A validated loop always renders in stage 0: agents repair twice inside
-/// `from_agents`, the template stands in when the model is gone, and anything
-/// else bails loudly as a bug.
+/// A validated agents loop always runs in stage 0: structured harmony and
+/// motif calls, deterministic realization into exact notes, then validation,
+/// with per-call repair budgets inside `from_agents`. Anything else bails
+/// loudly. There is no template fallback in the pipeline; the standalone
+/// `melodias compose` keeps one for the no-GPU path.
 struct ComposedRun {
     composition: crate::compose::model::Composition,
     meta: serde_json::Value,
@@ -1365,31 +1948,13 @@ fn build_composition(
     tx: &Sender<Msg>,
 ) -> Result<ComposedRun> {
     const BARS: u32 = 16;
-    let (composition, mode) = match arrangement {
-        Some((merged, agents)) => {
-            match crate::compose::builder::from_agents(cfg, vibe, BARS, agents, merged) {
-                Ok(composition) => (composition, "agents"),
-                Err(error) => {
-                    log(
-                        tx,
-                        format!("composition: agents failed ({error:#}), using the template"),
-                    );
-                    (
-                        crate::compose::builder::template_for(vibe, BARS),
-                        "template",
-                    )
-                }
-            }
-        }
-        None => {
-            log(
-                tx,
-                "composition: no arrangement, using the template".to_string(),
-            );
-            (
-                crate::compose::builder::template_for(vibe, BARS),
-                "template",
-            )
+    let (merged, agents) = arrangement.as_ref().ok_or_else(|| {
+        anyhow::anyhow!("composition has no arrangement: the Track A agents must succeed first")
+    })?;
+    let composition = match crate::compose::builder::from_agents(cfg, vibe, BARS, agents, merged) {
+        Ok(composition) => composition,
+        Err(error) => {
+            anyhow::bail!("composition agents failed: {error:#}");
         }
     };
     let report = crate::compose::validate::validate(&composition);
@@ -1413,23 +1978,12 @@ fn build_composition(
     log(
         tx,
         format!(
-            "composition: {} ({} bars, {} rules passed)",
-            mode,
+            "composition: agents ({} bars, {} rules passed)",
             composition.total_bars,
             report.passed.len()
         ),
     );
-    let meta = serde_json::json!({
-        "mode": mode,
-        "bars": composition.total_bars,
-        "key": composition.key,
-        "tempo_bpm": composition.tempo_bpm,
-        "file": work.join("composition.json").display().to_string(),
-        "validation": {
-            "clean": true,
-            "rules_passed": report.passed,
-        },
-    });
+    let meta = composition_meta(work, &composition, &report);
     Ok(ComposedRun { composition, meta })
 }
 
@@ -1475,30 +2029,20 @@ fn draft_reference<'a>(guide: Option<&'a str>, remote: Option<&'a str>) -> Optio
     guide.or(remote)
 }
 
-/// `meta.json` audio.agents: the per-agent texts on success, or the recorded
-/// fallback reason when the agent chain failed and the keyword template
-/// stood in. One of the two arms is always present.
-fn agents_json(
-    agents: Option<&clients::AgentOutputs>,
-    fallback: Option<&str>,
-) -> serde_json::Value {
-    match agents {
-        Some(outputs) => serde_json::json!({
-            "harmony": outputs.harmony,
-            "melody": outputs.melody,
-            "rhythm": outputs.rhythm,
-            "production": outputs.production,
-        }),
-        None => serde_json::json!({
-            "fallback": fallback.unwrap_or("unknown error"),
-        }),
-    }
+/// `meta.json` audio.agents: the per-agent texts. The pipeline aborts when
+/// the agent chain fails, so this constructor only ever sees success.
+fn agents_json(agents: &clients::AgentOutputs) -> serde_json::Value {
+    serde_json::json!({
+        "harmony": agents.harmony,
+        "melody": agents.melody,
+        "rhythm": agents.rhythm,
+        "production": agents.production,
+    })
 }
 
 /// Named brief for the audio prompt: over three params, so they travel as one
-/// object. `arrangement` is the LLM-written sectional body from stage 0, which
-/// covers arbitrary vibes; when that call failed, the local keyword template
-/// below stands in as the offline fallback.
+/// object. `arrangement` is the LLM-written sectional body from stage 0; the
+/// pipeline aborts when that call fails, so `None` only survives for tests.
 pub struct AudioBrief<'a> {
     pub vibe: &'a str,
     pub style: &'a str,
@@ -1508,8 +2052,8 @@ pub struct AudioBrief<'a> {
 
 /// The channel medium is a rule: the vibe adds mood, the style is always there.
 /// The skeleton is fixed (style, tempo, lead, rhythm, layers, harmony, dynamics,
-/// production, structure); the content comes from the LLM arrangement when
-/// stage 0 produced one, else from the keyword template. `detail` holds run-
+/// production, structure); the content always comes from the LLM arrangement
+/// stage 0 produced, and the run aborts when that call fails. `detail` holds run-
 /// specific extras (BPM, instruments) and is appended verbatim; it stays empty
 /// unless the run needs it. Instrumental only, always.
 fn keyword_template(vibe: &str, style: &str) -> String {

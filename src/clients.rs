@@ -172,8 +172,8 @@ pub fn audio_sections() -> &'static [&'static str] {
 /// single arrangement the pipeline already sends. Each agent sees the vibe
 /// plus the outputs of the agents before it and may open with one CORRECTION
 /// line instead of silently continuing. At most one repair attempt per agent:
-/// a failed or empty reply retries that call once, then the whole chain fails
-/// open and the pipeline falls back to the local keyword template.
+/// a failed or empty reply retries that call once, then the error propagates
+/// and aborts the run.
 pub fn ask_audio_arrangement(cfg: &Config, vibe: &str) -> Result<Arrangement> {
     let style = cfg.audio_style.as_str();
     let harmony = agent_call(
@@ -238,11 +238,14 @@ pub struct Arrangement {
     pub agents: AgentOutputs,
 }
 
-/// Repair budgets for the two LLM loops: one retry per Track A agent call,
-/// two repairs for the Track B structured Composition call. Shared here so the
-/// prompts, the callers and the docs quote the same numbers.
+/// Repair budgets for the three LLM loops: one retry per Track A agent call,
+/// one repair for the harmony skeleton call, three repairs for the motif call.
+/// Split budgets keep each reply focused: harmony owns sections and roots,
+/// the motif owns the melody. Shared here so the prompts, the callers and the
+/// docs quote the same numbers.
 pub const MAX_AGENT_REPAIRS: u32 = 1;
-pub const MAX_COMPOSITION_REPAIRS: u32 = 2;
+pub const MAX_HARMONY_REPAIRS: u32 = 1;
+pub const MAX_MOTIF_REPAIRS: u32 = 3;
 
 /// User message for the orchestrator: the four specialist plans to merge.
 /// Kept as a pure function so the contract is testable without the GPU.
@@ -256,8 +259,8 @@ pub(crate) fn orchestrator_user(vibe: &str, agents: &AgentOutputs) -> String {
 }
 
 /// One agent call with at most one repair (see `MAX_AGENT_REPAIRS`): a failed
-/// or empty reply retries that call once, then the error propagates and the
-/// pipeline falls back to the local keyword template.
+/// or empty reply retries that call once, then the error propagates and
+/// aborts the run.
 fn agent_call(cfg: &Config, system: &str, user: &str, max_tokens: u32) -> Result<String> {
     let mut last: Option<anyhow::Error> = None;
     for _ in 0..=MAX_AGENT_REPAIRS {
