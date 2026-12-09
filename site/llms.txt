@@ -32,6 +32,14 @@ melodias '<url>' '<vibe>' --resume          # resume a dead run from its saved s
 
 Eleven stages in fixed order: image prompt (thumbnail prompt, YouTube copy, four music agents plus orchestrator, validated 16-bar Composition), prepare image, image pool, download, reference, upload, audio drafts (synth guide renders first, is pushed to the GPU host and conditions the drafts), review, final take, master + save, video. Before the review, the deterministic `score-v3` rubric checks both sides and a retry loop regenerates only the side that missed (fixed patch table, never the same patch twice, pool capped at nine candidates per side). When a judge key is configured, the image pool also runs a semantic gate over subject count, anatomy and spatial coherence; a pool with no passing still regenerates, and the stage fails before audio if none passes. A run that misses the targets after the loop is `accepted_by_limit`, not a failure. `melodias compose` renders a validated loop standalone with the CPU synth, no GPU.
 
+## Quality and recovery details
+
+- Composition: the harmony and motif are separate structured calls. The builder prefers an exact motif transposition, snaps near misses to chord tones within two semitones, drops trailing notes past the two-bar window, matches statement and restatement candidates jointly, and can jointly solve both windows before asking the model for another repair.
+- Image quality: `score-v3` measures palette, contrast, saturation, glow and OCR text. The optional semantic gate measures what pixels cannot: missing or merged subjects, broken hands, limbs through objects, impossible prop placement and ambiguous contact. Semantic failures apply the `IMG_SEMANTIC` layout patch and regenerate within the image retry budget.
+- Selection: a semantically passing still is preferred over a higher technical score. Results are stored as `semantic_pass` and `semantic_defects` on every candidate.
+- Resume: stage 0 saves `work/stage0.json`, the pool saves `work/image-candidates.json`, and the reference window stays at `work/reference.wav`. `--resume` or TUI `Ctrl+U` reuses matching artifacts; a resumed pool with no semantic pass is regenerated.
+- Audio reference delivery: ACE-Step opens `reference_audio` on the GPU host, so the composition guide is pushed as `<slug>-guide.wav` and drafts use that remote path. The final take still uses the source reference and the selected draft seed.
+
 - Score targets: 80 total (60% technical + 40% editorial), 85 technical, 70 editorial
 - Track: 210 s by default, faded and normalized to -15 LUFS
 - Still: 1280x720, seed and prompts stored for replay
