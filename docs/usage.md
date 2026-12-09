@@ -162,6 +162,21 @@ make compose PROMPT="haunted music box waltz" BARS=16
 
 Three modes: `--from` renders a hand-written file as is (it still validates before rendering); a prompt with a reachable llama-server runs the Track A agents plus two structured calls (harmony skeleton with at most one repair, motif with at most two) which the builder realizes into exact notes before validating, falling back to the deterministic template when the model answers nothing valid; a prompt without a model falls back to the deterministic template directly (minor 3/4 waltz for calm vibes, driving minor 4/4 otherwise). `--bars` is clamped to 8..32 (`MIN_TEMPLATE_BARS`/`MAX_TEMPLATE_BARS`); the pipeline always builds 16 bars. Every mode validates before rendering, so a file that breaks a theory rule never reaches the synth.
 
+`--song` renders a full-length offline song instead of the short loop: the deterministic template (never an LLM call, so it works with every server down), looped to `--sec` seconds (default `DURATION_SEC`, at least 10) with all four mix presets as `draft-01.wav` to `draft-04.wav`, then the `--mix` preset (default 0, the balanced mix) mastered through the channel loudnorm chain to `audio.mp3`:
+
+```bash
+melodias compose "epic 8bit battle theme" --song --sec 210 --mix 0
+melodias compose --from work/composition.json --song --sec 60 --out output/fixed-song
+# or
+make code-audio VIBE="epic 8bit battle theme" SEC=210 MIX=0
+```
+
+The song directory is `song-<slug>` by default (`--out` overrides it) and holds `composition.json`, `composition.mid`, the four drafts, `take.wav`, `master.wav`, `audio.mp3`, `work/validation.json` and `meta.json` (with `backend: code`, `song: true`, the seconds and the 1-based mix). `--from` with `--song` renders a hand-written file as a full song the same way.
+
+`--free` renders the same notes produced instead of chiptune: detuned lead, soft pad-like envelopes, a dulled kit and a dotted-eighth echo (`make code-audio VIBE="..." FREE=1`). It is the experimental sandbox outside the channel identity: the pipeline code backend always renders dry, and nothing else in the system assumes the free sound.
+
+The template gives each vibe its own character: the calm words pick a 3/4 waltz, anything else a driving 4/4; the bright words (`sun`, `pop`, `dance`, `summer` and friends in `src/prompts/mood_words.toml`) pick a major key, anything else minor. Tempo, progression cells, drum groove (four-floor, halftime or drive; waltz or lofi) and bass rhythm (walking quarters, eighth drive or breathing halves) all derive from the prompt hash, and the synth voice follows the vibe too (hollow pulse over sine sub for calm, saw over triangle for driving, square or pulse over triangle or sine for bright). Same prompt, same song; nearby prompts diverge across every axis at once.
+
 ### Retry loop
 
 The run scores the pool before the review and, when a side misses, regenerates only that side with a patched prompt. The patch is versioned data in `src/prompts/retry_patches.toml` (see `docs/configuration.md` for the prompts layout): `IMG_PALETTE` appends the limited-palette text, `IMG_GLOW` adds the neon negative and the natural-eye positive, and the audio codes append the chiptune, build or continuity text. Every image candidate is post-quantized to `IMAGE_COLORS` unique colors right after generation, so the scored pixels are the shipped pixel art.
@@ -262,6 +277,19 @@ make image DIR=output/<slug>
 
 It keeps the old file as `thumbnail-old.png`, appends the new image to `candidates/`, updates `meta.json` and rebuilds `video.mp4`. The current prompt is sanitized so the eyes stay natural and the configured image negative prompt is applied.
 
+### Procedural sketch
+
+`melodias sketch` renders a thumbnail with no GPU, no model and no network: a deterministic pixel-art landscape from the vibe, painted lo-res and upscaled 4x for chunky pixels. Keywords pick one of eight palettes (night, sunset, ember, snow, desert, forest, ocean, day) and one of eleven compositions allowed by the palette (peaks, dunes, pines, lake, night-dome, hilltop keep, waterfall, village, erupting volcano, floating islands, canyon); sun or moon position, ridge shapes, clouds, birds, weather (rain, snow, embers) and shimmer all derive from the seed, and gradients use ordered Bayer dithering so they stay band-free without adding colors. It writes `sketch-<slug>/thumbnail.png` (1280x720), three geometry variants under `candidates/` and a `meta.json` with the palette, the per-candidate layouts and the pick:
+
+```bash
+melodias sketch "volcano ascent battle" --seed 7
+melodias sketch "quiet moss garden" --variant 2 --out output/cover
+# or
+make code-image VIBE="volcano ascent battle" SEED=7
+```
+
+Without `--seed` the seed is the vibe hash, so the same vibe paints the same pixels; `--seed` re-rolls the geometry, `--variant` (1-based) forces one of the three candidates instead of the auto pick, which prefers the channel rubric (`score-v3` pick) when ffmpeg answers and otherwise the highest-contrast of the three by a luminance and colorfulness heuristic. Scenes keep small flat palettes, comfortably under the `IMAGE_COLORS` post-quantize, draw no text and keep glowing pixels to stars and embers, so they pass the deterministic image gates. The PNG encoder is hand-rolled (zlib stored blocks, table CRC32), like the WAV and MIDI writers: no new crates, no subprocess.
+
 ## Make shortcuts
 
 | Target | What it does |
@@ -274,6 +302,8 @@ It keeps the old file as `thumbnail-old.png`, appends the new image to `candidat
 | `make judge DIR=output/<slug>` | Reviews a finished run with the judge |
 | `make youtube DIR=output/<slug>` | Writes the YouTube copy of a finished run, no GPU |
 | `make compose PROMPT="..." [BARS=16]` | Renders a validated symbolic loop, no GPU |
+| `make code-audio VIBE="..." [SEC=210] [MIX=0] [BARS=16] [FREE=1]` | Renders a full-length song with the CPU synth, no GPU |
+| `make code-image VIBE="..." [SEED=7] [VARIANT=2]` | Renders a procedural thumbnail, no GPU |
 | `make export CSV=... OUT=...` | Renders the static history overview |
 | `make backfill [ARGS=--replace]` | Scores the runs in `output/` into the history DB |
 | `make refs ARGS="..."` | Fills the reference library |

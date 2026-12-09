@@ -44,50 +44,56 @@ impl Rng {
     }
 }
 
-/// Deterministic loop from the vibe: calm prompts get a minor 3/4 waltz,
-/// anything else a driving minor 4/4. Key, tempo jitter, motif contour and
-/// arpeggio patterns all derive from the prompt hash. The output always
-/// passes [`validate`]; the template test suite pins that contract.
+/// Deterministic loop from the vibe: the calm words pick a 3/4 waltz,
+/// anything else a driving 4/4; the bright words pick a major key, anything
+/// else minor. Key, tempo, progression cells, drum pattern and bass rhythm all
+/// derive from the prompt hash, so nearby prompts diverge across every axis
+/// at once. The output always passes [`validate`]; the template test suite
+/// pins that contract.
 pub fn template_for(prompt: &str, bars: u32) -> Composition {
     let bars = bars.clamp(MIN_TEMPLATE_BARS, MAX_TEMPLATE_BARS);
     let mut rng = Rng::from_seed(prompt);
     let calm = crate::prompts::is_calm(prompt);
-    let (key_name, tonic, meter, tempo) = if calm {
-        let tonic = [9, 2, 4][rng.below(3) as usize];
-        let name = match tonic {
-            9 => "Am",
-            2 => "Dm",
-            _ => "Em",
-        };
-        (
-            name,
-            tonic,
-            Meter {
-                beats: 3,
-                beat_unit: 4,
-            },
-            84 + rng.below(9) as u32,
-        )
+    let minor = !crate::prompts::is_bright(prompt);
+    let (key_name, tonic) = if minor {
+        match rng.below(3) {
+            0 => ("Am", 9),
+            1 => ("Dm", 2),
+            _ => ("Em", 4),
+        }
     } else {
-        let tonic = [4, 9, 2][rng.below(3) as usize];
-        let name = match tonic {
-            4 => "Em",
-            9 => "Am",
-            _ => "Dm",
-        };
-        (
-            name,
-            tonic,
-            Meter {
-                beats: 4,
-                beat_unit: 4,
-            },
-            132 + rng.below(17) as u32,
-        )
+        match rng.below(3) {
+            0 => ("C", 0),
+            1 => ("G", 7),
+            _ => ("F", 5),
+        }
+    };
+    let meter = if calm {
+        Meter {
+            beats: 3,
+            beat_unit: 4,
+        }
+    } else {
+        Meter {
+            beats: 4,
+            beat_unit: 4,
+        }
+    };
+    let tempo = if calm {
+        76 + rng.below(21) as u32
+    } else if minor {
+        120 + rng.below(41) as u32
+    } else {
+        116 + rng.below(25) as u32
     };
     let per_bar = meter.ticks_per_bar().unwrap_or(1920);
     let quarter = TICKS_PER_BEAT;
     let eighth = TICKS_PER_BEAT / 2;
+    // One character per song: the drum pattern and the bass rhythm come from
+    // the same hash as the key, so a vibe owns its groove end to end.
+    let drum_four = rng.below(3);
+    let drum_three = rng.below(2);
+    let bass_drive = rng.below(2);
 
     // Section layout: every section gets at least two bars so its closing
     // cadence has two chords to judge, and any section hosting a restatement
@@ -238,17 +244,58 @@ pub fn template_for(prompt: &str, bars: u32) -> Composition {
     }
 
     // Chord loops per section role: two-bar cells the melody is built from,
-    // then the closing pair is forced to the declared cadence.
-    let minor = true;
-    let seven = (tonic + 7) % 12;
-    let loop_a = [
-        (tonic, ChordQuality::Minor),
-        ((tonic + 5) % 12, ChordQuality::Minor),
-    ];
-    let loop_b = [
-        ((tonic + 8) % 12, ChordQuality::Major),
-        ((tonic + 5) % 12, ChordQuality::Minor),
-    ];
+    // then the closing pair is forced to the declared cadence. The cell
+    // variant comes from the prompt hash; only the closing bars are judged
+    // for diatonic fit, so restated cells may borrow freely.
+    type BarCell = [(u8, ChordQuality); 2];
+    let variant = rng.below(2);
+    let (loop_a, loop_b): (BarCell, BarCell) = if minor {
+        if variant == 0 {
+            (
+                [
+                    (tonic, ChordQuality::Minor),
+                    ((tonic + 5) % 12, ChordQuality::Minor),
+                ],
+                [
+                    ((tonic + 8) % 12, ChordQuality::Major),
+                    ((tonic + 5) % 12, ChordQuality::Minor),
+                ],
+            )
+        } else {
+            (
+                [
+                    (tonic, ChordQuality::Minor),
+                    ((tonic + 8) % 12, ChordQuality::Major),
+                ],
+                [
+                    ((tonic + 3) % 12, ChordQuality::Major),
+                    ((tonic + 10) % 12, ChordQuality::Major),
+                ],
+            )
+        }
+    } else if variant == 0 {
+        (
+            [
+                (tonic, ChordQuality::Major),
+                ((tonic + 7) % 12, ChordQuality::Major),
+            ],
+            [
+                ((tonic + 9) % 12, ChordQuality::Minor),
+                ((tonic + 5) % 12, ChordQuality::Major),
+            ],
+        )
+    } else {
+        (
+            [
+                (tonic, ChordQuality::Major),
+                ((tonic + 9) % 12, ChordQuality::Minor),
+            ],
+            [
+                ((tonic + 5) % 12, ChordQuality::Major),
+                ((tonic + 7) % 12, ChordQuality::Major),
+            ],
+        )
+    };
     let mut chords: Vec<Chord> = Vec::new();
     let push_bar = |chords: &mut Vec<Chord>, bar: u32, root: u8, quality: ChordQuality| {
         chords.push(Chord {
@@ -283,7 +330,14 @@ pub fn template_for(prompt: &str, bars: u32) -> Composition {
         .unwrap_or(0);
     let shift = 7u8;
 
-    // Closing pairs per section cadence.
+    // Closing pairs per section cadence. The authentic close lands on the
+    // tonic triad of the mode; the other closes are mode-agnostic.
+    let seven = (tonic + 7) % 12;
+    let one = if minor {
+        ChordQuality::Minor
+    } else {
+        ChordQuality::Major
+    };
     let set = |chords: &mut Vec<Chord>, tick: u64, root: u8, quality: ChordQuality| {
         if let Some(chord) = chords.iter_mut().find(|chord| chord.tick == tick) {
             chord.root = root;
@@ -298,11 +352,16 @@ pub fn template_for(prompt: &str, bars: u32) -> Composition {
             Some(Cadence::Half) => set(&mut chords, last, seven, ChordQuality::Dominant7),
             Some(Cadence::Authentic) => {
                 set(&mut chords, penult, seven, ChordQuality::Dominant7);
-                set(&mut chords, last, tonic, ChordQuality::Minor);
+                set(&mut chords, last, tonic, one);
             }
             Some(Cadence::Plagal) => {
-                set(&mut chords, penult, (tonic + 5) % 12, ChordQuality::Minor);
-                set(&mut chords, last, tonic, ChordQuality::Minor);
+                let four = if minor {
+                    ChordQuality::Minor
+                } else {
+                    ChordQuality::Major
+                };
+                set(&mut chords, penult, (tonic + 5) % 12, four);
+                set(&mut chords, last, tonic, one);
             }
             Some(Cadence::Deceptive) => {
                 set(&mut chords, penult, seven, ChordQuality::Dominant7);
@@ -423,29 +482,48 @@ pub fn template_for(prompt: &str, bars: u32) -> Composition {
                 | ChordQuality::Augmented => 4,
                 _ => 3,
             };
-            let line: Vec<(u64, u8)> = if meter.beats == 3 {
-                vec![(0, chord.root), (2 * quarter, (chord.root + third) % 12)]
-            } else {
+            // (tick offset, pitch class, duration): quarters walk, eighths
+            // drive on 4/4, halves breathe on 3/4. Every note is a root or a
+            // third, so the chord-tone rule holds in any rhythm.
+            let line: Vec<(u64, u8, u64)> = if meter.beats == 3 {
+                if bass_drive == 0 {
+                    vec![
+                        (0, chord.root, quarter),
+                        (2 * quarter, (chord.root + third) % 12, quarter),
+                    ]
+                } else {
+                    vec![
+                        (0, chord.root, 2 * quarter),
+                        (2 * quarter, (chord.root + third) % 12, quarter),
+                    ]
+                }
+            } else if bass_drive == 0 {
                 vec![
-                    (0, chord.root),
-                    (quarter, (chord.root + third) % 12),
-                    (2 * quarter, chord.root),
-                    (3 * quarter, (chord.root + third) % 12),
+                    (0, chord.root, quarter),
+                    (quarter, (chord.root + third) % 12, quarter),
+                    (2 * quarter, chord.root, quarter),
+                    (3 * quarter, (chord.root + third) % 12, quarter),
                 ]
+            } else {
+                (0..8)
+                    .map(|step| (step * eighth, chord.root, eighth))
+                    .collect()
             };
-            for (at, pc) in line {
+            for (at, pc, duration) in line {
                 bass.push(Note {
                     tick: tick + at,
                     midi: 36 + pc,
-                    duration_ticks: quarter,
+                    duration_ticks: duration,
                     velocity: 100,
                 });
             }
         }
     }
 
-    // Drums: downbeat kick with hats, snare backbeats on 4/4, a crash on
-    // section starts and a dense fill on the last bar of each full section.
+    // Drums: one groove per song from the prompt hash (four-floor,
+    // halftime or drive on 4/4; waltz or lofi on 3/4), a crash on section
+    // starts and a unified fill on the last bar of each full section. Every
+    // hit sits on the sixteenth grid and the fill only lands on last bars.
     let mut drums = Vec::new();
     let sixteenth = TICKS_PER_BEAT / 4;
     for section in &sections {
@@ -466,32 +544,69 @@ pub fn template_for(prompt: &str, bars: u32) -> Composition {
                     velocity: 100,
                 });
             }
+            if last {
+                for beat in 0..u64::from(meter.beats) {
+                    drums.push(DrumHit {
+                        tick: tick + beat * quarter,
+                        voice: DrumVoice::Kick,
+                        velocity: 110,
+                    });
+                }
+                let steps = if meter.beats == 3 { 6 } else { 16 };
+                let unit = if meter.beats == 3 { eighth } else { sixteenth };
+                for step in 0..steps {
+                    drums.push(DrumHit {
+                        tick: tick + step * unit,
+                        voice: DrumVoice::Snare,
+                        velocity: 100,
+                    });
+                }
+                for step in 0..steps {
+                    drums.push(DrumHit {
+                        tick: tick + step * unit,
+                        voice: DrumVoice::HatClosed,
+                        velocity: 75,
+                    });
+                }
+                continue;
+            }
             if meter.beats == 3 {
-                drums.push(DrumHit {
-                    tick,
-                    voice: DrumVoice::Kick,
-                    velocity: 110,
-                });
-                drums.push(DrumHit {
-                    tick: tick + quarter,
-                    voice: DrumVoice::HatClosed,
-                    velocity: 80,
-                });
-                drums.push(DrumHit {
-                    tick: tick + 2 * quarter,
-                    voice: DrumVoice::HatClosed,
-                    velocity: 80,
-                });
-                if last {
+                if drum_three == 0 {
+                    drums.push(DrumHit {
+                        tick,
+                        voice: DrumVoice::Kick,
+                        velocity: 110,
+                    });
+                    drums.push(DrumHit {
+                        tick: tick + quarter,
+                        voice: DrumVoice::HatClosed,
+                        velocity: 80,
+                    });
+                    drums.push(DrumHit {
+                        tick: tick + 2 * quarter,
+                        voice: DrumVoice::HatClosed,
+                        velocity: 80,
+                    });
+                } else {
+                    drums.push(DrumHit {
+                        tick,
+                        voice: DrumVoice::Kick,
+                        velocity: 110,
+                    });
+                    drums.push(DrumHit {
+                        tick: tick + quarter,
+                        voice: DrumVoice::Snare,
+                        velocity: 100,
+                    });
                     for step in 0..6 {
                         drums.push(DrumHit {
                             tick: tick + step * eighth,
-                            voice: DrumVoice::Snare,
-                            velocity: 100,
+                            voice: DrumVoice::HatClosed,
+                            velocity: 75,
                         });
                     }
                 }
-            } else {
+            } else if drum_four == 0 {
                 for beat in 0..4 {
                     drums.push(DrumHit {
                         tick: tick + beat as u64 * quarter,
@@ -513,14 +628,50 @@ pub fn template_for(prompt: &str, bars: u32) -> Composition {
                         velocity: 75,
                     });
                 }
-                if last {
-                    for step in 0..16 {
-                        drums.push(DrumHit {
-                            tick: tick + step * sixteenth,
-                            voice: DrumVoice::Snare,
-                            velocity: 100,
-                        });
-                    }
+            } else if drum_four == 1 {
+                drums.push(DrumHit {
+                    tick,
+                    voice: DrumVoice::Kick,
+                    velocity: 110,
+                });
+                drums.push(DrumHit {
+                    tick: tick + 2 * quarter,
+                    voice: DrumVoice::Snare,
+                    velocity: 105,
+                });
+                for step in 0..8 {
+                    drums.push(DrumHit {
+                        tick: tick + step * eighth,
+                        voice: DrumVoice::HatClosed,
+                        velocity: 75,
+                    });
+                }
+            } else {
+                for beat in 0..4 {
+                    drums.push(DrumHit {
+                        tick: tick + beat as u64 * quarter,
+                        voice: DrumVoice::Kick,
+                        velocity: 110,
+                    });
+                }
+                drums.push(DrumHit {
+                    tick: tick + 3 * quarter + eighth,
+                    voice: DrumVoice::Kick,
+                    velocity: 105,
+                });
+                for beat in [1u64, 3] {
+                    drums.push(DrumHit {
+                        tick: tick + beat * quarter,
+                        voice: DrumVoice::Snare,
+                        velocity: 105,
+                    });
+                }
+                for step in 0..8 {
+                    drums.push(DrumHit {
+                        tick: tick + step * eighth,
+                        voice: DrumVoice::HatClosed,
+                        velocity: 75,
+                    });
                 }
             }
         }

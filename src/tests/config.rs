@@ -5,6 +5,7 @@ fn reads_the_optional_fields() {
     let text = r#"
         ssh_host = "user@10.0.0.5"
         duration_sec = 240
+        audio_backend = "code"
         fade_in_sec = 2.0
         audio_negative_prompt = "vocals"
         audio_style = "lofi"
@@ -60,5 +61,6 @@ fn reads_the_optional_fields() {
     assert_eq!(file.video_project, Some(PathBuf::from("/tmp/video")));
     assert_eq!(file.pixabay_api_key.as_deref(), Some("test-key"));
     assert_eq!(file.audio_reference, Some(PathBuf::from("/tmp/loop.wav")));
+    assert_eq!(file.audio_backend.as_deref(), Some("code"));
     assert_eq!(file.steps, None);
 }

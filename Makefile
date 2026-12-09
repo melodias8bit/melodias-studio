@@ -12,7 +12,7 @@ BIN := target/release/melodias
 # BUILD_CMD, LINT_CMD, TEST_CMD and DOCS_CMD used by check below.
 -include Makefile.stack
 
-.PHONY: help run generate image judge score youtube history export dashboard site site-videos render video short compose backfill refs build check skills-check docs-check fmt test install uninstall deploy status log clean
+.PHONY: help run generate image judge score youtube history export dashboard site site-videos render video short compose code-audio code-image backfill refs build check skills-check docs-check fmt test install uninstall deploy status log clean
 
 help:
 	@printf '%s\n' \
@@ -38,6 +38,8 @@ help:
 	  '  make video DIR=output/<slug>         fast video with ffmpeg' \
 	  '  make short DIR=output/<slug>         vertical TikTok cut with ffmpeg' \
   '  make compose PROMPT="..." [BARS=16]  validated symbolic loop, no GPU' \
+  '  make code-audio VIBE="..." [SEC=210] [MIX=0] [BARS=16] [FREE=1]  full song with the CPU synth, no GPU' \
+  '  make code-image VIBE="..." [SEED=7] [VARIANT=2]  procedural thumbnail, no GPU' \
 	  '  make uninstall                       removes the installed binary' \
 	  '  make log                             last lines of the newest log' \
 	  '  make check                           fmt + build + clippy + tests + skills + docs' \
@@ -122,6 +124,14 @@ short:
 compose:
 	@test -n "$(PROMPT)" || { echo 'missing PROMPT, for example: make compose PROMPT="haunted music box waltz"'; exit 2; }
 	$(CARGO) run --release -- compose "$(PROMPT)" --bars $(or $(BARS),16) $(ARGS)
+
+code-image:
+	@test -n "$(VIBE)" || { echo 'missing VIBE="...", for example: make code-image VIBE="pixel forest village"'; exit 2; }
+	$(CARGO) run --release -- sketch "$(VIBE)" $(if $(SEED),--seed $(SEED)) $(if $(VARIANT),--variant $(VARIANT)) $(ARGS)
+
+code-audio:
+	@test -n "$(VIBE)" || { echo 'missing VIBE="...", for example: make code-audio VIBE="epic 8bit battle theme"'; exit 2; }
+	$(CARGO) run --release -- compose "$(VIBE)" --bars $(or $(BARS),16) --song --sec $(or $(SEC),210) --mix $(or $(MIX),0) $(if $(filter 1,$(FREE)),--free) $(ARGS)
 
 check:
 	$(FMT_CMD)

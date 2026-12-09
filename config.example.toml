@@ -13,6 +13,9 @@
 # Any audio.cpp server with the ACE-Step family.
 # audio_url = "http://127.0.0.1:8090"
 # audio_model = "ace-step"
+# Audio engine: ace (default, ACE-Step on the GPU host) or code (the CPU
+# synth renders the validated loop, no audio server, no reference push).
+# audio_backend = "ace"
 
 # --- Host and lifecycle ----------------------------------------------------
 # Empty means the services run locally and the reference stays on this machine.

@@ -157,6 +157,11 @@ pub fn prompt_versions_json() -> serde_json::Value {
             "prompts/calm_words.toml",
         ),
         (
+            "mood_words",
+            include_str!("prompts/mood_words.toml"),
+            "prompts/mood_words.toml",
+        ),
+        (
             "image_composition",
             include_str!("prompts/image_composition.toml"),
             "prompts/image_composition.toml",
@@ -462,6 +467,37 @@ pub fn calm_words() -> &'static [&'static str] {
 pub fn is_calm(vibe: &str) -> bool {
     let haystack = vibe.to_ascii_lowercase();
     calm_words().iter().any(|word| haystack.contains(word))
+}
+
+fn parse_bright_words() -> &'static [&'static str] {
+    let value: toml::Value =
+        toml::from_str(include_str!("prompts/mood_words.toml")).expect("prompts/mood_words.toml");
+    let words: Vec<&'static str> = value
+        .get("words")
+        .and_then(|item| item.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(|word| leak_str(word.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    Vec::leak(words)
+}
+
+static BRIGHT_WORDS: OnceLock<&'static [&'static str]> = OnceLock::new();
+
+pub fn bright_words() -> &'static [&'static str] {
+    BRIGHT_WORDS.get_or_init(parse_bright_words)
+}
+
+/// Major-mode check for the compose template: bright prompts get major
+/// progressions and a major key, anything else stays minor. Meter still comes
+/// from `is_calm`, so a calm bright vibe is a major waltz. Wording lives in
+/// `prompts/mood_words.toml`.
+pub fn is_bright(vibe: &str) -> bool {
+    let haystack = vibe.to_ascii_lowercase();
+    bright_words().iter().any(|word| haystack.contains(word))
 }
 
 fn parse_ref_scenes() -> HashMap<String, String> {

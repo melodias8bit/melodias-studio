@@ -58,23 +58,27 @@ pub fn preflight(cfg: &crate::config::Config, needs: Preflight) -> Result<()> {
 /// The binaries preflight checks for this run. `ffmpeg` and `ffprobe` are
 /// always required. `yt-dlp` only downloads a source reference. `ssh` is needed
 /// for a reference push or for any lifecycle command, and `scp` only for the
-/// push, so a local vibe-only run needs neither.
+/// push, so a local vibe-only run needs neither. The code audio backend starts
+/// no audio server, so its lifecycle commands never require `ssh`.
 pub(crate) fn required_tools(cfg: &crate::config::Config, needs: Preflight) -> Vec<&'static str> {
     let mut tools = vec!["ffmpeg", "ffprobe"];
     if needs.download {
         tools.push("yt-dlp");
     }
     let remote = !cfg.ssh_host.trim().is_empty();
-    let lifecycle = [
+    let mut lifecycle = [
         &cfg.llm_start_cmd,
         &cfg.llm_stop_cmd,
         &cfg.sd_start_cmd,
         &cfg.sd_stop_cmd,
-        &cfg.audio_start_cmd,
-        &cfg.audio_stop_cmd,
     ]
     .into_iter()
     .any(|command| !command.trim().is_empty());
+    if !cfg.code_audio() {
+        lifecycle |= [&cfg.audio_start_cmd, &cfg.audio_stop_cmd]
+            .into_iter()
+            .any(|command| !command.trim().is_empty());
+    }
     if remote && (needs.upload || lifecycle) {
         tools.push("ssh");
     }
@@ -1107,5 +1111,22 @@ mod preflight_tests {
         assert!(tools.contains(&"ssh"));
         assert!(tools.contains(&"scp"));
         assert!(!tools.contains(&"yt-dlp"));
+    }
+
+    #[test]
+    fn a_code_backend_needs_no_ssh_for_the_audio_server() {
+        let mut cfg = local();
+        cfg.ssh_host = "studio-gpu".to_string();
+        cfg.audio_start_cmd = "serve-audio.sh start".to_string();
+        cfg.audio_stop_cmd = "serve-audio.sh stop".to_string();
+        cfg.audio_backend = "code".to_string();
+        let tools = required_tools(
+            &cfg,
+            Preflight {
+                download: false,
+                upload: false,
+            },
+        );
+        assert_eq!(tools, vec!["ffmpeg", "ffprobe"]);
     }
 }

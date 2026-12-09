@@ -1,0 +1,15 @@
+# Substring list switching a vibe to the major-mode template. celebrat covers
+# celebrate and celebration, joy covers joyful and enjoy.
+version = 1
+description = "Substring list switching a vibe to the major-mode template. celebrat covers celebrate and celebration, joy covers joyful and enjoy."
+date = "2026-12-09"
+
+# Substring match on purpose, like calm_words.toml. A vibe containing any of
+# these words gets major progressions and a major key instead of the minor
+# default. Meter still comes from the calm words, so a calm bright vibe is a
+# major waltz.
+words = [
+  "anthem", "bright", "carnival", "celebrat", "cheerful", "dance",
+  "festival", "fiesta", "happy", "joy", "major", "parade", "party",
+  "pop", "summer", "sun", "uplifting", "wedding",
+]

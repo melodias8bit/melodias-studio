@@ -41,7 +41,8 @@ allows `1-9`, `Tab` and `Enter` overrides.
 Before stage 1, `run` calls `media::preflight(cfg, needs)` and `video::preflight()` (Remotion
 project, pnpm and the overlays selected by `ASSEMBLY_PRESET`, or by `VIDEO_PARTICLES` in `manual`
 mode, when the renderer is Remotion). `ffmpeg` and `ffprobe` are always required; `yt-dlp` only
-for `ReferencePlan::Source`, `ssh` for a reference push or a non-empty lifecycle command, and
+for `ReferencePlan::Source`, `ssh` for a reference push or a non-empty lifecycle command (audio
+commands excluded with `AUDIO_BACKEND=code`), and
 `scp` only for the remote push. Both fail early on purpose so a missing tool does not waste GPU
 time.
 
@@ -58,7 +59,7 @@ list from `STAGES.len()`, so do not hardcode the count outside the test assertio
 | 4 | Download | `yt-dlp` downloads the source audio into `work/` (`Skipped` without a URL) |
 | 5 | Reference | Picks a window of the source, or normalizes `AUDIO_REFERENCE` when set (`Skipped` for vibe-only source window; the compose guide still exists) |
 | 6 | Upload | Pushes the reference to the GPU host with `scp` and returns the remote path (`Skipped` for vibe-only) |
-| 7 | Audio drafts | Stops sd-server and the LLM, starts `audio_start_cmd`, waits for ACE-Step, renders `work/composition-guide.wav` plus per-voice stems from stage 0, pushes the guide as `<slug>-guide.wav` and conditions drafts on that server-side path (`guide.or(remote)`), scores them, runs the audio retry round |
+| 7 | Audio drafts | Stops sd-server and the LLM, starts `audio_start_cmd`, waits for ACE-Step, renders `work/composition-guide.wav` plus per-voice stems from stage 0, pushes the guide as `<slug>-guide.wav` and conditions drafts on that server-side path (`guide.or(remote)`), scores them, runs the audio retry round. With `AUDIO_BACKEND=code` no server starts: the stage renders one mix preset per draft with `render_long` in the vibe timbre (`Timbre`) and runs no retry |
 | 8 | Review | Runs the optional judge, sends `Msg::Choose`, then blocks on `decisions.recv()` |
 | 9 | Final take | Generates the full-length track with the selected draft seed, then stops the audio server even if generation failed |
 | 10 | Master + save | Fade in/out, loudness normalization, 320 kbps MP3, copies `thumbnail.png` and `audio.mp3` into the run root |
@@ -129,7 +130,7 @@ output/<slug>/
 - `slug`, `source_url`, `vibe`, `prompts`, `image_prompt`, `seed`
 - `image.size`, `image.steps`, `image.negative_prompt`, `image.candidates[]`, `image.selected`,
   `image.file`
-- `audio.model`, `audio.prompt`, `audio.negative_prompt`, `audio.draft`, `audio.final`,
+- `audio.backend` (`ace` or `code`), `audio.model`, `audio.prompt`, `audio.negative_prompt`, `audio.draft`, `audio.final`,
   `audio.master`, `audio.reference`, `audio.agents`, `audio.composition`, `audio.file`. `audio.reference` is the effective draft reference (`guide.or(remote)`, with the guide pushed as `<slug>-guide.wav`), not `"none"` for vibe-only; the guide exists in every run. `audio.agents` holds the four agent texts, `audio.composition` the 16-bar Composition mode, file and validation summary; `source_url` is JSON null when no source was downloaded.
 - `video.file`, `video.size`, `video.renderer`, `video.particles`, `video.preset`
   (`id`, `particles`, `zoom`, `waveform`, `reason`)
