@@ -24,7 +24,7 @@ that aborts mid-stage can leave one up: stop it by hand.
 
 ## SSH and identity
 
-- `SSH_HOST` defaults to `root@192.168.88.38`; `MELODIAS_CONFIG` and
+- `SSH_HOST` defaults to `root@ai.local`; `MELODIAS_CONFIG` and
   `config.toml` override it.
 - Empty environment variables are ignored, so `SSH_HOST=` does not switch
   to local mode: it falls back to the file, then to the default. Disable SSH

@@ -8,10 +8,11 @@
 melodias
 ```
 
-The reference URL is optional. Leave it empty to run from the vibe alone; a configured `AUDIO_REFERENCE` is still used when it is set, so press `Ctrl+R` to force vibe-only. The URL only conditions timbre.
+The reference URL is optional. Leave it empty to run from the vibe alone; a configured `AUDIO_REFERENCE` is still used when it is set, so press `Ctrl+R` to force vibe-only. The URL only conditions timbre. The cast selector sets `IMAGE_COMPOSITION` for this run without touching env or config.
 
-- `Tab` switches between the URL and the vibe.
-- `Enter` moves to the next field, then starts the run.
+- `Tab` switches between the URL, the vibe and the cast.
+- `Enter` moves to the next field, then starts the run from the cast field.
+- `Left`/`Right` (or `1`...`5`) on the cast field cycles `Auto`, `Solo`, `Duo`, `Group`, `Landscape`. `Auto` keeps the configured `IMAGE_COMPOSITION`; `Duo` is `two anime characters in a scene`.
 - `Ctrl+R` toggles vibe-only, which passes `reference: false` and skips the reference stages even when `AUDIO_REFERENCE` is set. A non-empty URL and vibe-only cannot be combined.
 - `Esc` or `Ctrl+C` quits, only once the run finished.
 
@@ -29,7 +30,7 @@ Passing the reference URL and the vibe as arguments runs the same pipeline witho
 MELODIAS_LOG=output/run.log melodias 'https://www.youtube.com/watch?v=...' 'epic 8-bit orchestral finale'
 ```
 
-A vibe on its own is a vibe-only run. Stages 4 to 6 (Download, Reference, Upload) report `skipped` for the source window, but stage 0 still composes a validated symbolic loop and stage 6 renders it to `work/composition-guide.wav`; the ACE-Step drafts condition on that guide instead of running without `reference_audio`. `meta.json` stores `"source_url": null`, `audio.reference` holds the effective reference (the guide path when no remote reference exists), and `audio.composition` holds the mode, file and validation summary:
+A vibe on its own is a vibe-only run. Stages 4 to 6 (Download, Reference, Upload) report `skipped` for the source window, but stage 0 still composes a validated symbolic loop and stage 6 renders it to `work/composition-guide.wav`, pushes it as `<slug>-guide.wav` and conditions the ACE-Step drafts on that server-side guide path instead of running without `reference_audio`. `meta.json` stores `"source_url": null`, `audio.reference` holds the effective reference (the guide path when no remote reference exists), and `audio.composition` holds the mode, file and validation summary:
 
 ```bash
 melodias 'epic 8-bit orchestral finale'
@@ -38,11 +39,19 @@ melodias 'epic 8-bit orchestral finale' --no-reference
 
 `--no-reference` makes the intent explicit and overrides a configured `AUDIO_REFERENCE`. Combining it with a URL is a usage error, and a single argument that looks like a URL (`https://`, any scheme, `www.`, `youtu.be/` or `youtube.com/`) is rejected instead of being used as a vibe. The first of two arguments must also look like a URL, so `melodias epic finale` without quotes is rejected with a hint to quote the multi-word vibe.
 
-Without the flag, a URL runs the download path only when `AUDIO_REFERENCE` is empty. When both are set, `AUDIO_REFERENCE` wins, the log warns that the URL was ignored, and `meta.json` records `"source_url": null` because no source was downloaded. In every mode the composition guide wins over the remote reference (`guide.or(remote)` in `src/pipeline.rs`): the symbolic score owns the composition, the remote window only conditions timbre.
+Without the flag, a URL runs the download path only when `AUDIO_REFERENCE` is empty. When both are set, `AUDIO_REFERENCE` wins, the log warns that the URL was ignored, and `meta.json` records `"source_url": null` because no source was downloaded. In every mode the pushed composition guide wins over the remote reference for the drafts (`guide.or(remote)` in `src/pipeline.rs`): the symbolic score owns the composition, the remote window only conditions the final take.
 
 A subcommand word can also be a vibe. Prefix the run with `--headless`, or put `--` before the vibe, so `melodias score` stays the scoring command while `melodias --headless score` generates a track from the vibe `score`. The same `--` lets a vibe start with a dash: `melodias -- '-epic drone'`.
 
 The headless mode auto-selects the judge suggestion, or the best-scored pair when the judge is off, so use the TUI when you want to choose. The log receives the same lines as plain text, so it can be read later without escape codes. Quote the URL: a YouTube link copied from a playlist carries `&list=` and `&index=`, which the shell would otherwise split. The exit code is non-zero when a stage fails.
+
+A run that dies mid-pipeline can be resumed instead of restarted. Every run saves its stage 0 outputs (image prompt, YouTube draft, arrangement, agents) to `work/stage0.json`, the finished image pool to `work/image-candidates.json`, and the reference window to `work/reference.wav`. Re-running the same vibe and URL with `--resume` reuses each saved artifact it finds and continues at the first missing stage, so a run that died at Audio drafts keeps its composed loop and its generated thumbnails:
+
+```bash
+melodias 'https://www.youtube.com/watch?v=...' 'epic 8-bit orchestral finale' --resume
+```
+
+In the TUI the same toggle is `Ctrl+U` (the footer shows `resume on`). Resume only reuses artifacts whose vibe and URL match the new request; a state file from another vibe or URL aborts with an explanation instead of mixing runs. A saved image pool that fails the semantic gate is regenerated while the saved stage 0 outputs are still reused. Without `--resume` nothing is reused and the run starts over as before. Runs from before this feature have no saved state, so their first `--resume` runs from the top and saves state for the next one.
 
 The image stage reports its own duration and the size of the PNG it got back, and warns when the server returned something other than the requested size.
 
@@ -151,11 +160,13 @@ melodias compose --from work/composition.json --out output/fixed-take
 make compose PROMPT="haunted music box waltz" BARS=16
 ```
 
-Three modes: `--from` renders a hand-written file as is (it still validates before rendering); a prompt with a reachable llama-server runs the Track A agents plus one structured call with at most two repairs (`MAX_COMPOSITION_REPAIRS`), falling back to the deterministic template when the model answers nothing valid; a prompt without a model falls back to the deterministic template directly (minor 3/4 waltz for calm vibes, driving minor 4/4 otherwise). `--bars` is clamped to 8..32 (`MIN_TEMPLATE_BARS`/`MAX_TEMPLATE_BARS`); the pipeline always builds 16 bars. Every mode validates before rendering, so a file that breaks a theory rule never reaches the synth.
+Three modes: `--from` renders a hand-written file as is (it still validates before rendering); a prompt with a reachable llama-server runs the Track A agents plus two structured calls (harmony skeleton with at most one repair, motif with at most two) which the builder realizes into exact notes before validating, falling back to the deterministic template when the model answers nothing valid; a prompt without a model falls back to the deterministic template directly (minor 3/4 waltz for calm vibes, driving minor 4/4 otherwise). `--bars` is clamped to 8..32 (`MIN_TEMPLATE_BARS`/`MAX_TEMPLATE_BARS`); the pipeline always builds 16 bars. Every mode validates before rendering, so a file that breaks a theory rule never reaches the synth.
 
 ### Retry loop
 
 The run scores the pool before the review and, when a side misses, regenerates only that side with a patched prompt. The patch is versioned data in `src/prompts/retry_patches.toml` (see `docs/configuration.md` for the prompts layout): `IMG_PALETTE` appends the limited-palette text, `IMG_GLOW` adds the neon negative and the natural-eye positive, and the audio codes append the chiptune, build or continuity text. Every image candidate is post-quantized to `IMAGE_COLORS` unique colors right after generation, so the scored pixels are the shipped pixel art.
+
+The image pool also runs a semantic gate when the judge provider is configured. A vision model checks each batch for subject count, merged bodies, broken hands, limbs through objects, impossible prop placement and ambiguous contact. If every candidate fails, the pool appends the `IMG_SEMANTIC` layout patch and generates another batch. If no candidate passes within the image retry budget, the Image pool stage fails before any audio work. The per-candidate result is kept as `semantic_pass` and `semantic_defects` in `meta.json`; without a judge key, or when the call fails, the gate logs a warning and the deterministic pool continues.
 
 - The image side runs up to two rounds while sd-server is up; the audio side runs at most one when it lost eight points or more, independently of the image result.
 - The same code never triggers twice, and the pool stops growing at nine candidates per side.

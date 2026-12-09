@@ -263,13 +263,15 @@ pub fn prepare_reference(input: &Path, dir: &Path, seconds: u32) -> Result<PathB
 }
 
 /// Copies the reference to the GPU VM and returns the path the audio server
-/// should read. With an empty `SSH_HOST` the local file is used as is.
-pub fn push_reference(cfg: &crate::config::Config, local: &Path, slug: &str) -> Result<String> {
+/// should read. `name` is the remote file stem (`<slug>` for the source
+/// window, `<slug>-guide` for the composition guide). With an empty
+/// `SSH_HOST` the local file is used as is.
+pub fn push_reference(cfg: &crate::config::Config, local: &Path, name: &str) -> Result<String> {
     if cfg.ssh_host.trim().is_empty() {
         let absolute = std::fs::canonicalize(local).unwrap_or_else(|_| local.to_path_buf());
         return Ok(absolute.to_string_lossy().into_owned());
     }
-    let remote = format!("{}/{}.wav", cfg.remote_ref_dir.trim_end_matches('/'), slug);
+    let remote = format!("{}/{name}.wav", cfg.remote_ref_dir.trim_end_matches('/'));
     let mut mkdir = Command::new("ssh");
     mkdir
         .arg(&cfg.ssh_host)

@@ -729,9 +729,423 @@ fn the_report_lists_every_rule_with_its_outcome() {
 }
 
 #[test]
-fn the_json_builder_prompt_names_the_bar_count() {
-    let rendered = crate::prompts::compose_json(16);
+fn the_harmony_prompt_names_the_bar_count() {
+    let rendered = crate::prompts::compose_harmony(16);
     assert!(rendered.contains("\"total_bars\": 16"));
-    assert!(rendered.contains("authentic|plagal|half|deceptive"));
     assert!(!rendered.contains("{{"));
+    let motif = crate::prompts::compose_motif();
+    assert!(motif.contains("start_midi"));
+    assert!(!motif.contains("{{"));
+}
+
+#[test]
+fn a_harmony_fits_the_reply_budget_with_room_to_spare() {
+    // The structured calls send taste, not notes: a 16-bar harmony stays
+    // near 1 KB, so the reply budget must exceed its byte size even at a
+    // pessimistic one token per char.
+    let compact = serde_json::to_string(&harmony_16()).unwrap();
+    assert!(compact.len() as u32 <= builder::COMPOSE_MAX_TOKENS);
+}
+
+#[test]
+fn the_harmony_example_realizes_clean() {
+    // The few-shot example in compose_harmony.md must itself realize to a
+    // clean (motif-less) composition, or it teaches violations. Parsed from
+    // the file so the two cannot drift.
+    let md = include_str!("../prompts/compose_harmony.md");
+    let marker = "Minimal valid example";
+    let at = md.find(marker).expect("prompt lost its example");
+    let json: &str = md[at..].find('{').map(|i| md[at + i..].trim()).unwrap();
+    let harmony: Harmony = serde_json::from_str(json).expect("example is not JSON");
+    let comp = builder::realize_harmony(&harmony).expect("example does not realize");
+    let report = validate::validate(&comp);
+    let findings: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.rule != "motif")
+        .collect();
+    assert!(findings.is_empty(), "example fails: {:?}", findings);
+}
+
+#[test]
+fn the_repair_prompt_carries_every_past_failure() {
+    // Regression test for repair oscillation: fixing the fit must not
+    // reintroduce a shape error, so every round travels in the prompt.
+    let prompt = builder::repair_prompt(
+        "base",
+        &[
+            "round one failed".to_string(),
+            "round two failed".to_string(),
+        ],
+    );
+    assert!(prompt.starts_with("base"));
+    assert!(prompt.contains("round one failed"));
+    assert!(prompt.contains("round two failed"));
+    assert!(prompt.contains("ALL of these"));
+    assert!(prompt.contains("SMALLEST"));
+}
+
+// ---------------------------------------------------------------------------
+// Realization
+// ---------------------------------------------------------------------------
+
+/// A valid 16-bar taste harmony: intro, A, B and outro with V-I closings
+/// and lead voices in A and B for the restatement.
+fn harmony_16() -> Harmony {
+    let sections = ["intro", "A", "B", "outro"];
+    let chords = [
+        (9u8, ChordQuality::Minor),
+        (5, ChordQuality::Major),
+        (2, ChordQuality::Minor),
+        (4, ChordQuality::Dominant7),
+        (9, ChordQuality::Minor),
+        (2, ChordQuality::Minor),
+        (4, ChordQuality::Dominant7),
+        (9, ChordQuality::Minor),
+        (9, ChordQuality::Minor),
+        (2, ChordQuality::Minor),
+        (4, ChordQuality::Dominant7),
+        (9, ChordQuality::Minor),
+        (5, ChordQuality::Major),
+        (2, ChordQuality::Minor),
+        (4, ChordQuality::Dominant7),
+        (9, ChordQuality::Minor),
+    ];
+    Harmony {
+        title: "test battle".to_string(),
+        key: "Am".to_string(),
+        tempo_bpm: 147,
+        meter: Meter {
+            beats: 4,
+            beat_unit: 4,
+        },
+        total_bars: 16,
+        sections: sections
+            .iter()
+            .enumerate()
+            .map(|(index, name)| Section {
+                name: name.to_string(),
+                start_bar: (index as u32) * 4,
+                bar_count: 4,
+                energy: 70,
+                texture: Texture::Normal,
+                cadence: Some(if index == 0 {
+                    Cadence::Half
+                } else {
+                    Cadence::Authentic
+                }),
+            })
+            .collect(),
+        progression: chords
+            .iter()
+            .enumerate()
+            .map(|(bar, (root, quality))| HarmonyChord {
+                bar: bar as u32,
+                root: *root,
+                quality: *quality,
+            })
+            .collect(),
+        arrangement: sections
+            .iter()
+            .map(|name| SectionVoices {
+                section: name.to_string(),
+                voices: vec![Track::Lead, Track::Bass, Track::Drums],
+            })
+            .collect(),
+    }
+}
+
+fn test_motif() -> Motif {
+    // Stated in A (bars 4-5, Am then Dm): every note is a chord tone at
+    // offset 0, and the 64 downbeat breaks the parallel with bar 3
+    // (filler E at 64 over bass 40). Restated +12 in B, up-beat free.
+    // Exactly two bars: shorter would leave filler inside the validator
+    // window, longer would spill past it.
+    Motif {
+        start_midi: 64,
+        intervals: vec![-4, 4, 5, -7, 3, 4, -4],
+    }
+}
+
+fn realized_16() -> Composition {
+    let mut comp = builder::realize_harmony(&harmony_16()).expect("valid harmony must realize");
+    builder::realize_melody(&mut comp, &test_motif()).expect("valid motif must realize");
+    comp
+}
+
+#[test]
+fn realization_renders_a_clean_16_bar_loop() {
+    let comp = realized_16();
+    assert_eq!(comp.total_bars, 16);
+    assert_eq!(comp.chords.len(), 16);
+    let report = validate::validate(&comp);
+    assert!(report.is_clean(), "realized: {:?}", report.findings);
+    assert_eq!(report.passed.len(), 7);
+}
+
+#[test]
+fn realization_plays_root_bass_and_varied_motif() {
+    let comp = realized_16();
+    // Bass is always the root on the beat: 36 + root, beat quarters.
+    for note in &comp.bass {
+        let chord = comp.chord_at(note.tick).expect("bass outside any chord");
+        assert_eq!(note.midi, 36 + chord.root);
+        assert_eq!(note.tick % 480, 0);
+    }
+    // The restatement restates the motif a full section later, transposed.
+    let rest_tick = 8 * 1920;
+    let first = comp
+        .lead
+        .iter()
+        .find(|note| note.tick == rest_tick)
+        .expect("no restatement");
+    assert_ne!(first.midi, 69, "restatement must vary the start pitch");
+    assert!((55..=88).contains(&first.midi));
+}
+
+#[test]
+fn realization_rejects_a_bad_key() {
+    let mut harmony = harmony_16();
+    harmony.key = "Hm".to_string();
+    assert!(builder::realize_harmony(&harmony).is_err());
+}
+
+#[test]
+fn realization_rejects_a_short_progression() {
+    let mut harmony = harmony_16();
+    harmony.progression.pop();
+    let error = format!("{:#}", builder::realize_harmony(&harmony).unwrap_err());
+    assert!(error.contains("every bar 0-15 in order"), "{error}");
+}
+
+#[test]
+fn realization_rejects_a_misaligned_bar() {
+    let mut harmony = harmony_16();
+    harmony.progression[4].bar = 3;
+    let error = format!("{:#}", builder::realize_harmony(&harmony).unwrap_err());
+    assert!(error.contains("every bar 0-15 in order"), "{error}");
+}
+
+#[test]
+fn realization_rejects_a_voiceless_lead() {
+    let mut harmony = harmony_16();
+    for entry in &mut harmony.arrangement {
+        entry.voices.retain(|voice| *voice != Track::Lead);
+    }
+    let error = format!("{:#}", builder::realize_harmony(&harmony).unwrap_err());
+    assert!(error.contains("lead voice"), "{error}");
+}
+
+#[test]
+fn realization_rejects_a_missing_restatement_section() {
+    let mut harmony = harmony_16();
+    harmony.sections.retain(|s| s.name != "B");
+    harmony.arrangement.retain(|e| e.section != "B");
+    // Close the gap: outro moves to bars 8-12 so coverage stays valid and
+    // only the restatement section is missing (A still states the motif).
+    // Caught in the harmony stage, where the fix is an arrangement edit.
+    for section in &mut harmony.sections {
+        if section.name == "outro" {
+            section.start_bar = 8;
+        }
+    }
+    for entry in &mut harmony.arrangement {
+        if entry.section == "outro" {
+            entry.voices.retain(|voice| *voice != Track::Lead);
+        }
+    }
+    harmony.total_bars = 12;
+    // Drop out-of-range bars so coverage stays valid and only the restatement
+    // section is missing.
+    harmony.progression.retain(|c| c.bar < 12);
+    let error = format!("{:#}", builder::realize_harmony(&harmony).unwrap_err());
+    assert!(error.contains("restatement"), "{error}");
+}
+
+#[test]
+fn realization_derives_quarters_from_intervals() {
+    // The builder owns rhythm: N intervals always render N+1 quarters,
+    // so there is no count for the model to get wrong.
+    let motif = test_motif();
+    assert_eq!(motif.intervals.len() + 1, 8);
+    let mut comp = builder::realize_harmony(&harmony_16()).expect("harmony must realize");
+    builder::realize_melody(&mut comp, &motif).expect("full motif must realize");
+    let statement: Vec<_> = comp
+        .lead
+        .iter()
+        .filter(|n| (4 * 1920..6 * 1920).contains(&n.tick))
+        .collect();
+    assert_eq!(statement.len(), 8);
+    assert!(statement.windows(2).all(|w| w[1].tick - w[0].tick == 480));
+}
+
+#[test]
+fn realization_rejects_an_unplaceable_motif() {
+    // An 8-note motif that fits no transposition: a leap out of the lead
+    // band wherever it starts.
+    let mut comp = builder::realize_harmony(&harmony_16()).expect("harmony must realize");
+    let motif = Motif {
+        start_midi: 80,
+        intervals: vec![1, 1, 1, 1, 1, 1, 20],
+    };
+    let error = format!(
+        "{:#}",
+        builder::realize_melody(&mut comp, &motif).unwrap_err()
+    );
+    assert!(error.contains("transposition"), "{error}");
+}
+
+#[test]
+fn realization_steers_away_from_interior_parallels() {
+    // Shift 0 fits every chord tone (Am then Dm) but walks a parallel fifth
+    // into bar 5 (lead 64 to 57 down, bass 45 to 38 down, fifth to fifth).
+    // The fitter must not place that shift: the finished loop has to
+    // validate clean, with no parallel smuggled through the motif.
+    let mut comp = builder::realize_harmony(&harmony_16()).expect("harmony must realize");
+    let motif = Motif {
+        start_midi: 64,
+        intervals: vec![-4, 4, 5, -12, 5, 3, 4],
+    };
+    builder::realize_melody(&mut comp, &motif)
+        .expect("motif must realize without an interior parallel");
+    let report = validate::validate(&comp);
+    assert!(report.is_clean(), "steered: {:?}", report.findings);
+}
+
+#[test]
+fn realization_joint_solves_both_windows() {
+    // The restatement window (G then Dm) differs from the statement's
+    // (Am then Dm), and no statement candidate walk, exact or snapped, fits
+    // it exactly: only solving both windows at once finds pitches legal in
+    // each. Without the joint solve this motif dies with "restatement fits
+    // nowhere later", the failure mode of the live runs.
+    let mut harmony = harmony_16();
+    harmony.progression[8].root = 7;
+    harmony.progression[8].quality = ChordQuality::Major;
+    let mut comp = builder::realize_harmony(&harmony).expect("harmony must realize");
+    let motif = Motif {
+        start_midi: 62,
+        intervals: vec![4, -1, 2, -2, 1, -4, 4],
+    };
+    builder::realize_melody(&mut comp, &motif).expect("joint solve must place the motif");
+    let report = validate::validate(&comp);
+    assert!(report.is_clean(), "joint: {:?}", report.findings);
+}
+
+#[test]
+fn realization_snaps_a_near_miss_to_chord_tones() {
+    // Option B: a chromatic walk fits no transposition exactly, but every
+    // leftover clash is within passing-tone reach, so the builder nudges the
+    // notes in code instead of burning an LLM round. The realized loop must
+    // validate clean, restatement included.
+    let mut comp = builder::realize_harmony(&harmony_16()).expect("harmony must realize");
+    let motif = Motif {
+        start_midi: 60,
+        intervals: vec![1, 1, 1, 1, 1, 1, 1],
+    };
+    builder::realize_melody(&mut comp, &motif).expect("near miss must snap");
+    let report = validate::validate(&comp);
+    assert!(report.is_clean(), "snapped: {:?}", report.findings);
+}
+
+#[test]
+fn realization_reports_the_closest_transposition() {
+    // The repair loop needs copy-paste fuel: the failure names the tried
+    // shifts and every clashing note with its sounding chord, so fixing one
+    // round cannot reintroduce another. Far-off motifs still fail loudly:
+    // snaps cover passing-tone scale only, never rewrites.
+    let mut comp = builder::realize_harmony(&harmony_16()).expect("harmony must realize");
+    let motif = Motif {
+        start_midi: 80,
+        intervals: vec![1, 1, 1, 1, 1, 1, 20],
+    };
+    let error = format!(
+        "{:#}",
+        builder::realize_melody(&mut comp, &motif).unwrap_err()
+    );
+    assert!(error.contains("closest"), "{error}");
+    assert!(error.contains("not in"), "{error}");
+    assert!(error.contains("tried 17 transpositions"), "{error}");
+    assert!(error.contains("transposition is exhausted"), "{error}");
+    // More than one note clashes for a far-off motif: the message must list
+    // every clash, not just the first, or the model plays whack-a-mole.
+    assert!(error.contains("; note "), "{error}");
+}
+
+#[test]
+fn realization_rejects_a_short_motif() {
+    // Fewer notes than two bars would leave filler inside the validator's
+    // motif window, so the builder refuses instead of guessing. The error
+    // echoes the received notes and states the exact fix.
+    let mut comp = builder::realize_harmony(&harmony_16()).expect("harmony must realize");
+    let motif = Motif {
+        start_midi: 69,
+        intervals: vec![2; 6],
+    };
+    let error = format!(
+        "{:#}",
+        builder::realize_melody(&mut comp, &motif).unwrap_err()
+    );
+    assert!(error.contains("need exactly 8"), "{error}");
+    assert!(error.contains("69, 71, 73, 75, 77, 79, 81"), "{error}");
+    assert!(error.contains("add 1 more quarter note"), "{error}");
+}
+
+#[test]
+fn realization_truncates_an_oversized_motif() {
+    // Extra trailing notes are a mechanical miscount: the builder keeps the
+    // opening walk and drops the rest in code instead of burning an LLM
+    // repair round on counting. The first eight notes still rule.
+    let mut comp = builder::realize_harmony(&harmony_16()).expect("harmony must realize");
+    let motif = Motif {
+        start_midi: 69,
+        intervals: vec![2; 9],
+    };
+    builder::realize_melody(&mut comp, &motif).expect("oversized motif must truncate");
+    let report = validate::validate(&comp);
+    assert!(report.is_clean(), "truncated: {:?}", report.findings);
+}
+
+#[test]
+fn closings_derive_the_exact_roots_from_the_key() {
+    use super::model::{Cadence, parse_key};
+    let minor = parse_key("Am").unwrap();
+    assert_eq!(
+        builder::closing_for(minor, Cadence::Authentic),
+        vec![(4, ChordQuality::Dominant7), (9, ChordQuality::Minor)]
+    );
+    assert_eq!(
+        builder::closing_for(minor, Cadence::Deceptive),
+        vec![(4, ChordQuality::Major), (5, ChordQuality::Major)]
+    );
+    let major = parse_key("C").unwrap();
+    assert_eq!(
+        builder::closing_for(major, Cadence::Plagal),
+        vec![(5, ChordQuality::Major), (0, ChordQuality::Major)]
+    );
+    assert_eq!(
+        builder::closing_for(major, Cadence::Half),
+        vec![(7, ChordQuality::Major)]
+    );
+}
+
+#[test]
+fn realization_tiers_drums_by_energy() {
+    let mut harmony = harmony_16();
+    harmony.sections[0].energy = 30;
+    harmony.sections[1].energy = 70;
+    harmony.sections[2].energy = 95;
+    let comp = builder::realize_harmony(&harmony).expect("valid harmony must realize");
+    let count = |bar: u32| {
+        comp.drums
+            .iter()
+            .filter(|hit| hit.tick >= bar as u64 * 1920 && hit.tick < (bar + 1) as u64 * 1920)
+            .count()
+    };
+    // Sparse quarter pattern, hats added, eighth hats; last bar is the fill.
+    assert_eq!(count(0), 4);
+    assert_eq!(count(4), 8);
+    assert!(count(8) > count(4));
+    assert!(count(11) > count(8));
+    assert!(count(3) > count(0));
 }

@@ -39,6 +39,29 @@ fn reads_opencode_text_and_skips_thoughts() {
 }
 
 #[test]
+fn parses_semantic_image_assessments() {
+    let value = json!({
+        "images": [
+            { "index": 2, "pass": false, "defects": ["Anatomy!", "mystery", "anatomy"], "reason": "broken hand" },
+            { "index": 1, "pass": true, "defects": ["anatomy"], "reason": "coherent" }
+        ]
+    });
+    let parsed = parse_image_assessments(&value, 2).unwrap();
+    assert!(parsed[0].pass);
+    assert!(parsed[0].defects.is_empty());
+    assert!(!parsed[1].pass);
+    assert_eq!(parsed[1].defects, vec!["anatomy", "other"]);
+    assert_eq!(parsed[1].reason, "broken hand");
+
+    let incomplete = json!({
+        "images": [{ "index": 1, "pass": false, "defects": [], "reason": "" }]
+    });
+    assert!(parse_image_assessments(&incomplete, 2).is_err());
+    let one = parse_image_assessments(&incomplete, 1).unwrap();
+    assert_eq!(one[0].defects, vec!["other"]);
+}
+
+#[test]
 fn parses_and_normalizes_must_fix() {
     let value = json!([
         { "code": "Eyes!", "target": "image 2", "reason": "  too much glow  " },

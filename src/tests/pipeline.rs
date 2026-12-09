@@ -35,6 +35,8 @@ fn scored(name: &str, value: Option<f64>, findings: Vec<score::Finding>) -> Scor
         prompt: String::new(),
         negative: String::new(),
         references: Vec::new(),
+        semantic_pass: None,
+        semantic_defects: Vec::new(),
     }
 }
 
@@ -48,23 +50,18 @@ fn brief<'a>(vibe: &'a str, detail: &'a str) -> AudioBrief<'a> {
 }
 
 #[test]
-fn meta_agents_keep_texts_or_the_fallback_reason() {
+fn meta_agents_keep_the_per_agent_texts() {
     let agents = clients::AgentOutputs {
         harmony: "A minor".to_string(),
         melody: "box motif".to_string(),
         rhythm: "3/4 at 90 BPM".to_string(),
         production: "sparse to full".to_string(),
     };
-    let kept = agents_json(Some(&agents), None);
+    let kept = agents_json(&agents);
     assert_eq!(kept["harmony"], "A minor");
     assert_eq!(kept["melody"], "box motif");
     assert_eq!(kept["rhythm"], "3/4 at 90 BPM");
     assert_eq!(kept["production"], "sparse to full");
-    assert!(kept.get("fallback").is_none());
-
-    let fallen = agents_json(None, Some("llama-server failed: timeout"));
-    assert_eq!(fallen["fallback"], "llama-server failed: timeout");
-    assert!(fallen.get("harmony").is_none());
 }
 
 #[test]
@@ -173,6 +170,34 @@ fn the_best_index_skips_unscored_candidates() {
 }
 
 #[test]
+fn the_image_best_index_prefers_a_semantic_pass() {
+    let mut pool = vec![
+        scored("broken.png", Some(100.0), Vec::new()),
+        scored("coherent.png", Some(70.0), Vec::new()),
+    ];
+    pool[0].semantic_pass = Some(false);
+    pool[1].semantic_pass = Some(true);
+    assert_eq!(image_best_index(&pool), Some(1));
+    pool[1].semantic_pass = None;
+    assert_eq!(image_best_index(&pool), Some(0));
+}
+
+#[test]
+fn a_semantic_pool_fails_only_when_every_candidate_failed() {
+    let mut pool = vec![
+        scored("a.png", Some(90.0), Vec::new()),
+        scored("b.png", Some(80.0), Vec::new()),
+    ];
+    assert!(!semantic_pool_failed(&pool));
+    pool[0].semantic_pass = Some(false);
+    assert!(!semantic_pool_failed(&pool));
+    pool[1].semantic_pass = Some(false);
+    assert!(semantic_pool_failed(&pool));
+    pool[1].semantic_pass = Some(true);
+    assert!(!semantic_pool_failed(&pool));
+}
+
+#[test]
 fn the_audio_round_needs_eight_points() {
     assert!(audio_lost_enough(84.0));
     assert!(!audio_lost_enough(84.1));
@@ -223,6 +248,7 @@ fn spec(url: Option<&str>, reference: bool) -> RunSpec {
         url: url.map(str::to_string),
         vibe: "epic 8-bit finale".to_string(),
         reference,
+        resume: false,
     }
 }
 
@@ -232,6 +258,78 @@ fn no_reference_skips_even_a_configured_reference_file() {
     cfg.audio_reference = PathBuf::from("/tmp/loop.wav");
     let plan = reference_plan(&cfg, &spec(Some("https://youtu.be/x"), false));
     assert_eq!(plan, ReferencePlan::None);
+}
+
+#[test]
+fn resume_state_roundtrips_and_checks_identity() {
+    let work = std::env::temp_dir().join(format!("melodias-resume-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    let mut wanted = spec(Some("https://youtu.be/x"), true);
+    wanted.resume = true;
+    // Nothing saved yet: resume runs from the top.
+    assert!(load_stage0_state(&work, &wanted).unwrap().is_none());
+    let agents = clients::AgentOutputs {
+        harmony: "h".to_string(),
+        melody: "m".to_string(),
+        rhythm: "r".to_string(),
+        production: "p".to_string(),
+    };
+    save_stage0_state(&work, &wanted, "a prompt", &None, "merged", &agents).unwrap();
+    let loaded = load_stage0_state(&work, &wanted)
+        .unwrap()
+        .expect("saved state");
+    assert_eq!(loaded.image_prompt, "a prompt");
+    assert_eq!(loaded.arrangement, "merged");
+    let outputs: clients::AgentOutputs = loaded.agents.into();
+    assert_eq!(outputs.harmony, "h");
+    // Another vibe in the same directory must not reuse the state.
+    let mut other = spec(None, true);
+    other.vibe = "another vibe".to_string();
+    other.resume = true;
+    let error = format!("{:#}", load_stage0_state(&work, &other).unwrap_err());
+    assert!(error.contains("different vibe"), "{error}");
+    let _ = std::fs::remove_dir_all(&work);
+}
+
+#[test]
+fn image_manifest_roundtrips_and_rejects_missing_files() {
+    let root = std::env::temp_dir().join(format!("melodias-manifest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let work = root.join("work");
+    let dir = root.join("candidates");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(load_image_manifest(&work, &dir).unwrap().is_none());
+    std::fs::write(dir.join("image-01.png"), b"not a real png").unwrap();
+    let pool = vec![Scored {
+        candidate: Candidate {
+            file: dir.join("image-01.png"),
+            seed: 42,
+        },
+        side: None,
+        prompt: "p".to_string(),
+        negative: "n".to_string(),
+        references: Vec::new(),
+        semantic_pass: Some(false),
+        semantic_defects: vec!["anatomy".to_string()],
+    }];
+    save_image_manifest(&work, &pool).unwrap();
+    let loaded = load_image_manifest(&work, &dir)
+        .unwrap()
+        .expect("saved manifest");
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].candidate.seed, 42);
+    assert_eq!(loaded[0].prompt, "p");
+    assert_eq!(loaded[0].semantic_pass, Some(false));
+    assert_eq!(loaded[0].semantic_defects, vec!["anatomy".to_string()]);
+    std::fs::remove_file(dir.join("image-01.png")).unwrap();
+    let error = match load_image_manifest(&work, &dir) {
+        Ok(_) => panic!("a missing candidate file must fail"),
+        Err(error) => format!("{error:#}"),
+    };
+    assert!(error.contains("missing candidate"), "{error}");
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -304,4 +402,22 @@ fn an_existing_run_is_announced_before_it_is_replaced() {
     assert!(warning.contains("already has a run"));
     assert!(warning.contains("replaces its files"));
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn the_pipeline_has_no_template_fallback() {
+    use std::sync::mpsc::channel;
+    let cfg = Config::from_env();
+    let (tx, _rx) = channel();
+    let work = std::env::temp_dir().join(format!("melodias-no-fallback-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    let result = build_composition(&cfg, "epic test", &None, &work, &tx);
+    assert!(result.is_err());
+    let message = match result {
+        Ok(_) => panic!("a missing arrangement must fail, not fall back to the template"),
+        Err(error) => format!("{error:#}"),
+    };
+    assert!(message.contains("no arrangement"));
+    assert!(!work.join("composition.json").exists());
+    let _ = std::fs::remove_dir_all(&work);
 }

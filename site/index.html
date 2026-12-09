@@ -116,7 +116,8 @@
             Watch the eleven stages stream by in the TUI, or fire one headless
             command from CI. Either way the still, the track, the 1080p video and
             the YouTube copy land in one folder, picked by the judge or overridden
-            by you.
+            by you. If a run dies halfway, resume reuses the saved stage outputs
+            instead of paying for the finished stages again.
           </p>
         </header>
 
@@ -433,7 +434,9 @@
             <h3>Still</h3>
             <p>
               The vibe becomes an English prompt with the pixel style pinned, post-quantized
-              to 256 colors. The seed and steps travel with the image, so a patched retry replays exactly.
+              to 256 colors. The seed and steps travel with the image, so a patched retry replays
+              exactly. When a judge key is configured, a semantic gate also checks subject
+              count, anatomy and spatial coherence before any audio work.
             </p>
           </article>
           <article class="card">
@@ -829,11 +832,11 @@
           </details>
           <details>
             <summary>What if I have no judge key?</summary>
-            <p>Nothing changes. The judge simply stays off and you pick the winners by hand in the TUI; headless runs take the best-scored default.</p>
+            <p>The final judge and the semantic image gate stay off. You pick the winners by hand in the TUI; headless runs take the best-scored default. The deterministic rubric still checks palette, contrast, text, loudness and the other measured rules.</p>
           </details>
           <details>
             <summary>Can I rework a finished run?</summary>
-            <p>Yes, per piece: regenerate the still, re-run the judge or the score, rebuild the YouTube copy, or re-render the video, all from the stored folder. Nothing requires paying for the full pipeline twice.</p>
+            <p>Yes, per piece: regenerate the still, re-run the judge or the score, rebuild the YouTube copy, or re-render the video, all from the stored folder. A dead run can also resume with <code>Ctrl+U</code> in the TUI or <code>--resume</code> headless: saved stage outputs are reused, and an image pool that fails the semantic gate is regenerated instead of reused.</p>
           </details>
           <details>
             <summary>What do the scores mean?</summary>

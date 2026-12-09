@@ -201,6 +201,40 @@ pub struct SectionVoices {
     pub voices: Vec<Track>,
 }
 
+/// What the harmony call writes (RFC 0004 realization mode): taste without
+/// arithmetic. Sections, one chord root per bar, and which voices each
+/// section carries. The builder expands it deterministically; the motif
+/// arrives in a second call once this harmony validates, so the two
+/// constraint sets never fight in one reply.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarmonyChord {
+    pub bar: u32,
+    pub root: u8,
+    pub quality: ChordQuality,
+}
+
+/// Motif statement: absolute start pitch plus the interval walk. Every note
+/// is a quarter note; the builder derives all onsets. The motif is decided
+/// in its own structured call, after the harmony validates, with the
+/// sounding chord tones spelled out per bar.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Motif {
+    pub start_midi: u8,
+    pub intervals: Vec<i16>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Harmony {
+    pub title: String,
+    pub key: String,
+    pub tempo_bpm: u32,
+    pub meter: Meter,
+    pub total_bars: u32,
+    pub sections: Vec<Section>,
+    pub progression: Vec<HarmonyChord>,
+    pub arrangement: Vec<SectionVoices>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Composition {
     pub title: String,

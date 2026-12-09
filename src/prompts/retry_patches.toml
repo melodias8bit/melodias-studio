@@ -1,5 +1,5 @@
 # Deterministic retry table (RFC 0002, phase 3): finding code to appended prompt text.
-version = 1
+version = 2
 description = "Deterministic retry table (RFC 0002, phase 3): finding code to appended prompt text."
 date = "2026-12-08"
 
@@ -30,6 +30,12 @@ key = "IMG_TEXT"
 codes = ["IMG_TEXT"]
 positive = ""
 negative = "text, letters, watermark, signature, logo"
+
+[[patch]]
+key = "IMG_SEMANTIC"
+codes = ["IMG_SEMANTIC"]
+positive = "clear scene layout, requested subjects fully separated, coherent bodies and hands, objects in physically plausible positions, no limbs crossing through objects, clear hand contact or clear separation from props"
+negative = "merged bodies, overlapping limbs, extra fingers, deformed hands, arms through objects, missing subjects, duplicate subjects, detached props"
 
 [[patch]]
 key = "AUD_TIMBRE"

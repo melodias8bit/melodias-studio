@@ -3,8 +3,9 @@
 //!
 //! Three modes: `--from file.json` renders a hand-written composition,
 //! a prompt with a reachable llama-server runs the Track A agents plus one
-//! structured call into validated JSON, and a prompt without a model falls
-//! back to the deterministic template. Every mode validates before rendering.
+//! structured harmony and motif calls that the builder realizes into validated notes,
+//! and a prompt without a model falls back to the deterministic template.
+//! Every mode validates before rendering.
 
 pub mod builder;
 pub mod model;
@@ -154,8 +155,9 @@ pub fn run_compose(cfg: &Config, args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Prompt mode with a reachable model: Track A agents, one structured JSON
-/// call, validation with at most two repairs inside `from_agents`.
+/// Prompt mode with a reachable model: Track A agents, then the structured
+/// harmony and motif calls with deterministic realization and per-call
+/// repair budgets inside `from_agents`.
 fn agents_composition(cfg: &Config, prompt: &str, bars: u32) -> Result<model::Composition> {
     let arrangement = clients::ask_audio_arrangement(cfg, prompt)?;
     builder::from_agents(cfg, prompt, bars, &arrangement.agents, &arrangement.merged)

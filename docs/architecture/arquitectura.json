@@ -165,7 +165,7 @@
       "id": "llm",
       "type": "backend",
       "label": "llama-server :8080",
-      "sublabel": "Qwen3-4B · 3.4 GB",
+      "sublabel": "Qwen3.6-35B · 17 GB",
       "pos": [
         760,
         130
@@ -305,7 +305,7 @@
   "boundaries": [
     {
       "kind": "region",
-      "label": "VM 192.168.88.38 · Tesla P40 24 GB",
+      "label": "VM ai.local · Tesla P40 24 GB",
       "wraps": [
         "llm",
         "sd",

@@ -133,6 +133,129 @@ pub struct Request<'a> {
     pub findings: Option<&'a str>,
 }
 
+/// One thumbnail through the semantic gate: the visible scene is coherent
+/// enough to publish, or it carries major defects the deterministic image
+/// rubric cannot see. Defect codes come from the `image_semantic` prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImageAssessment {
+    pub pass: bool,
+    pub defects: Vec<String>,
+    pub reason: String,
+}
+
+const SEMANTIC_DEFECT_CODES: &[&str] = &[
+    "subject_count",
+    "separation",
+    "anatomy",
+    "object_position",
+    "interaction",
+    "eyes",
+    "text",
+    "other",
+];
+
+fn parse_image_assessments(value: &Value, count: usize) -> Result<Vec<ImageAssessment>> {
+    let items = value["images"]
+        .as_array()
+        .context("semantic judge response has no images array")?;
+    let mut by_index: Vec<Option<ImageAssessment>> = vec![None; count];
+    for item in items {
+        let Some(index) = pick_index(&item["index"], count) else {
+            continue;
+        };
+        if by_index[index].is_some() {
+            bail!("semantic judge repeated image {}", index + 1);
+        }
+        let pass = item["pass"]
+            .as_bool()
+            .with_context(|| format!("semantic judge omitted pass for image {}", index + 1))?;
+        let mut defects = Vec::new();
+        if !pass {
+            if let Some(values) = item["defects"].as_array() {
+                for value in values {
+                    let code = normalize_code(value.as_str().unwrap_or(""));
+                    let code = if SEMANTIC_DEFECT_CODES.contains(&code.as_str()) {
+                        code
+                    } else {
+                        "other".to_string()
+                    };
+                    if !defects.contains(&code) {
+                        defects.push(code);
+                    }
+                    if defects.len() == 5 {
+                        break;
+                    }
+                }
+            }
+            if defects.is_empty() {
+                defects.push("other".to_string());
+            }
+        }
+        by_index[index] = Some(ImageAssessment {
+            pass,
+            defects,
+            reason: clean(item["reason"].as_str().unwrap_or(""), 200),
+        });
+    }
+    by_index
+        .into_iter()
+        .enumerate()
+        .map(|(index, assessment)| {
+            assessment.with_context(|| format!("semantic judge omitted image {}", index + 1))
+        })
+        .collect()
+}
+
+/// Images-only semantic gate used while sd-server is still up. Unlike the
+/// final pair review, this call has no audio to judge: it only decides
+/// whether each thumbnail is visibly coherent enough to keep.
+pub fn assess_images(
+    cfg: &Config,
+    vibe: &str,
+    image_prompt: &str,
+    images: &[Candidate],
+    work: &Path,
+) -> Result<Vec<ImageAssessment>> {
+    if images.is_empty() {
+        bail!("semantic judge received no images");
+    }
+    let dir = work.join("judge");
+    std::fs::create_dir_all(&dir).context("creating the judge directory")?;
+    let parts = evidence(cfg, images, &[], &dir)?;
+    let brief = prompts::image_semantic(vibe, image_prompt, images.len());
+    let value = match provider(cfg) {
+        Provider::OpenCode => generate_with_brief(cfg, &parts, &brief)?.0,
+        Provider::OpenRouter => chat(
+            cfg,
+            &cfg.judge_omni_model,
+            openrouter_content_with_brief(&parts, &brief),
+        )?,
+    };
+    let assessments = parse_image_assessments(&value, images.len())?;
+    let recorded: Vec<Value> = assessments
+        .iter()
+        .enumerate()
+        .map(|(index, assessment)| {
+            json!({
+                "image": index + 1,
+                "pass": assessment.pass,
+                "defects": assessment.defects,
+                "reason": assessment.reason,
+            })
+        })
+        .collect();
+    std::fs::write(
+        dir.join("semantic.json"),
+        serde_json::to_vec_pretty(&json!({
+            "provider": provider(cfg).label(),
+            "model": model(cfg),
+            "images": recorded,
+        }))?,
+    )
+    .context("writing the semantic judge result")?;
+    Ok(assessments)
+}
+
 /// The two backends are not interchangeable in shape: OpenCode Go exposes
 /// Gemini's native `generateContent` and takes inline bytes, while OpenRouter
 /// speaks the OpenAI chat format and takes data URLs.
@@ -364,7 +487,11 @@ fn openrouter_content(parts: &[Part], vibe: &str, findings: Option<&str>) -> Vec
         .filter(|part| matches!(part, Part::Image { .. }))
         .count();
     let audios = parts.len() - images;
-    let mut content = vec![text(brief(vibe, images, audios, findings))];
+    openrouter_content_with_brief(parts, &brief(vibe, images, audios, findings))
+}
+
+fn openrouter_content_with_brief(parts: &[Part], brief: &str) -> Vec<Value> {
+    let mut content = vec![text(brief.to_string())];
     for part in parts {
         match part {
             Part::Image { label, path } => {
@@ -386,13 +513,8 @@ fn openrouter_content(parts: &[Part], vibe: &str, findings: Option<&str>) -> Vec
     content
 }
 
-fn gemini_parts(parts: &[Part], vibe: &str, findings: Option<&str>) -> Value {
-    let images = parts
-        .iter()
-        .filter(|part| matches!(part, Part::Image { .. }))
-        .count();
-    let audios = parts.len() - images;
-    let mut out = vec![json!({ "text": brief(vibe, images, audios, findings) })];
+fn gemini_parts_with_brief(parts: &[Part], brief: &str) -> Value {
+    let mut out = vec![json!({ "text": brief })];
     for part in parts {
         match part {
             Part::Image { label, path } => {
@@ -499,7 +621,16 @@ fn generate(
     vibe: &str,
     findings: Option<&str>,
 ) -> Result<(Value, Value)> {
-    let parsed = opencode_request(cfg, &system(), gemini_parts(parts, vibe, findings))?;
+    let images = parts
+        .iter()
+        .filter(|part| matches!(part, Part::Image { .. }))
+        .count();
+    let audios = parts.len() - images;
+    generate_with_brief(cfg, parts, &brief(vibe, images, audios, findings))
+}
+
+fn generate_with_brief(cfg: &Config, parts: &[Part], brief: &str) -> Result<(Value, Value)> {
+    let parsed = opencode_request(cfg, &system(), gemini_parts_with_brief(parts, brief))?;
     let usage = parsed.get("usageMetadata").cloned().unwrap_or(Value::Null);
     Ok((extract_json(&answer_text(&parsed)?)?, usage))
 }

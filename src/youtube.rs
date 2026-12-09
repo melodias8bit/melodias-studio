@@ -39,7 +39,7 @@ impl Default for Models<'_> {
         Self {
             image: "MOSS-Image-SFT-UD-Q4_K_XL",
             audio: "ace-step",
-            creative: "Qwen3-4B-Instruct-2507",
+            creative: "Qwen3.6-35B-A3B",
         }
     }
 }

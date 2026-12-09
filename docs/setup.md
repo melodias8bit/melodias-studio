@@ -35,7 +35,7 @@ To run everything on this machine, set `ssh_host = ""` in `config.toml` and empt
 
 ## Example setup
 
-The defaults describe one machine with a single 24 GB P40: `llama-server` with `Qwen3-4B-Instruct-2507` on `:8080`, `sd-server` with MOSS-Image on `:1234` and `audiocpp_server` with ACE-Step on `:8090`, all reached over SSH. The 4B model keeps ~3.4 GB busy, so the prompt step and `sd-server` (11.4 GB) can hold the GPU at the same time. The audio stage stops both `sd-server` and the LLM: ACE-Step with a timbre reference needs the whole card. `deploy/audio-server.json` enables `ace_step.mem_saver`, which returns the session to ~14.7 GB between requests. Use it as a reference, not as a requirement.
+The defaults describe one machine with a single 24 GB P40: `llama-server` with `Qwen3.6-35B-A3B` on `:8080`, `sd-server` with MOSS-Image on `:1234` and `audiocpp_server` with ACE-Step on `:8090`, all reached over SSH. The 35B model keeps ~17 GB busy at `-c 16384`, so the pipeline serializes it with the other servers: stage 1 stops the LLM before `sd-server` (11.4 GB) starts, and the audio stage stops both `sd-server` and the LLM, because ACE-Step with a timbre reference needs the whole card. `deploy/audio-server.json` enables `ace_step.mem_saver`, which returns the session to ~14.7 GB between requests. Use it as a reference, not as a requirement.
 
 ## Deploy the server scripts
 

@@ -20,6 +20,7 @@ fn every_table_code_has_a_patch() {
         "IMG_CONTRAST",
         "IMG_GLOW",
         "IMG_TEXT",
+        "IMG_SEMANTIC",
         "AUD_HIGHS",
         "AUD_CENTROID",
         "AUD_BUILD",
