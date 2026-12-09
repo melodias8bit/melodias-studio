@@ -46,6 +46,7 @@ variables that affect make targets, not the binary.
 | `SD_URL` | `sd_url` | `http://ai.local:1234` | stable-diffusion.cpp |
 | `AUDIO_URL` | `audio_url` | `http://ai.local:8090` | ACE-Step server |
 | `AUDIO_MODEL` | `audio_model` | `ace-step` | Model name sent to the audio server |
+| `AUDIO_BACKEND` | `audio_backend` | `ace` | `ace` or `code`; `code` renders the loop with the CPU synth, no audio server |
 | `SSH_HOST` | `ssh_host` | `root@ai.local` | Empty in the file means local |
 | `REMOTE_REF_DIR` | `remote_ref_dir` | `/models/ref` | Where the reference is pushed |
 | `*_START_CMD`, `*_STOP_CMD` | same | `/home/ubuntu/bin/serve-*.sh start\|stop` | Run over SSH, or locally without SSH |
@@ -115,6 +116,12 @@ the ACE-Step request omits `reference_audio` and `meta.json` stores `audio.refer
 `melodias '<vibe>' --no-reference` forces that path even when `AUDIO_REFERENCE` is set; combining
 the flag with a URL is a usage error. When both `AUDIO_REFERENCE` and a URL are set, the file
 wins, the log reports the ignored URL and `source_url` is null.
+
+`AUDIO_BACKEND=code` keeps the LLM-composed loop but replaces ACE-Step with the CPU synth:
+stages 3 to 5 report `Skipped` with no download or push, stage 7 renders one mix preset per
+draft with `render_long` and runs no audio retry, and stage 9 tiles the selected mix to
+`DURATION_SEC`. `meta.json` records `audio.backend: code`, `audio.model: code-synth` and
+`audio.reference: code`; the image stages and everything downstream are unchanged.
 
 Without start commands the pipeline does not manage the servers. Start them yourself and make
 sure the URLs answer before running.

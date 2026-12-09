@@ -45,6 +45,47 @@ pub struct RunSpec {
     pub resume: bool,
 }
 
+/// `AUDIO_BACKEND` names the audio engine: `ace` (default, ACE-Step on the
+/// GPU host) or `code` (the CPU synth, no audio server). Anything else fails
+/// the run before any GPU stage. Returns true for the code backend.
+fn check_audio_backend(cfg: &Config) -> Result<bool> {
+    if cfg.audio_backend.trim().eq_ignore_ascii_case("ace") {
+        Ok(false)
+    } else if cfg.code_audio() {
+        Ok(true)
+    } else {
+        anyhow::bail!(
+            "unknown AUDIO_BACKEND {:?}: expected \"ace\" or \"code\"",
+            cfg.audio_backend
+        );
+    }
+}
+
+/// Provenance for `meta.json` and the run log.
+fn audio_backend_name(code: bool) -> &'static str {
+    if code { "code" } else { "ace" }
+}
+
+/// Honest model label for `meta.json` and the YouTube copy: the code backend
+/// never touches ACE-Step.
+fn audio_model_label(cfg: &Config) -> &str {
+    if cfg.code_audio() {
+        "code-synth"
+    } else {
+        &cfg.audio_model
+    }
+}
+
+/// The `meta.json` audio reference: the code backend renders the loop, so no
+/// timbre reference applies. `"code"` keeps it apart from the ACE `"none"`.
+fn audio_reference_value(code: bool, ace: Option<&str>) -> String {
+    if code {
+        "code".to_string()
+    } else {
+        reference_value(ace).to_string()
+    }
+}
+
 /// How the run gets its timbre reference. `Source` downloads the URL first,
 /// `Local` normalizes `AUDIO_REFERENCE`, and `None` is the vibe-only request.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -425,6 +466,13 @@ fn run(
     let started_at = history::now_iso8601();
     let clock = Instant::now();
     let plan = reference_plan(cfg, spec);
+    let code = check_audio_backend(cfg)?;
+    if code {
+        log(
+            tx,
+            "audio backend: code (CPU synth, no audio server)".to_string(),
+        );
+    }
 
     log(tx, format!("working in {}", root.display()));
     // Record the exact embedded prompt versions first: a failed run leaves
@@ -441,21 +489,30 @@ fn run(
         tx,
         format!("audio seed {seed} · image seed {image_seed} · {count} candidates"),
     );
-    let tools = match &plan {
-        ReferencePlan::None => media::Preflight {
+    let tools = if code {
+        // The code backend renders the loop locally: no source download, no
+        // reference push, no audio server lifecycle.
+        media::Preflight {
             download: false,
-            // The composition guide is pushed for the drafts in every mode,
-            // so a remote run needs the upload tools even without a source.
-            upload: true,
-        },
-        ReferencePlan::Source(_) => media::Preflight {
-            download: true,
-            upload: true,
-        },
-        ReferencePlan::Local(_) => media::Preflight {
-            download: false,
-            upload: true,
-        },
+            upload: false,
+        }
+    } else {
+        match &plan {
+            ReferencePlan::None => media::Preflight {
+                download: false,
+                // The composition guide is pushed for the drafts in every mode,
+                // so a remote run needs the upload tools even without a source.
+                upload: true,
+            },
+            ReferencePlan::Source(_) => media::Preflight {
+                download: true,
+                upload: true,
+            },
+            ReferencePlan::Local(_) => media::Preflight {
+                download: false,
+                upload: true,
+            },
+        }
     };
     media::preflight(cfg, tools)?;
     video::preflight(cfg, vibe)?;
@@ -568,7 +625,7 @@ fn run(
     let mut image_prompt = retry::Prompt::new(image_prompt_text, cfg.image_negative_prompt.clone());
     let youtube_models = youtube::Models {
         image: &cfg.image_model,
-        audio: &cfg.audio_model,
+        audio: audio_model_label(cfg),
         creative: &cfg.creative_model,
     };
     let youtube = youtube::compose(vibe, youtube_draft.as_ref(), &youtube_models);
@@ -697,61 +754,72 @@ fn run(
         ),
     );
 
-    let remote = match &plan {
-        ReferencePlan::None => {
-            skip(tx, 3);
-            skip(tx, 4);
-            skip(tx, 5);
-            log(tx, "reference: none (vibe-only)");
-            None
-        }
-        ReferencePlan::Source(url) => {
-            let reference_file = work.join("reference.wav");
-            let reference = if spec.resume && reference_file.is_file() {
+    let remote = if code {
+        // The code backend renders the loop itself: no timbre reference is
+        // downloaded, cut or pushed. A URL or AUDIO_REFERENCE only stays as
+        // provenance in `source_url`.
+        skip(tx, 3);
+        skip(tx, 4);
+        skip(tx, 5);
+        log(tx, "reference: ignored (code backend renders the loop)");
+        None
+    } else {
+        match &plan {
+            ReferencePlan::None => {
                 skip(tx, 3);
                 skip(tx, 4);
-                log(tx, "resume: reusing the saved reference window");
-                reference_file
-            } else {
-                let source = step(tx, 3, || media::download_audio(url, &work))?;
-                log(tx, format!("source: {}", source.display()));
-                step(tx, 4, || media::pick_reference(cfg, &source, &work))?
-            };
-            log(
-                tx,
-                format!(
-                    "reference (source window): {} ({:.0} s)",
-                    reference.display(),
-                    media::duration_secs(&reference)?
-                ),
-            );
-            let remote = step(tx, 5, || media::push_reference(cfg, &reference, &slug))?;
-            log(tx, format!("remote reference: {remote}"));
-            Some(remote)
-        }
-        ReferencePlan::Local(path) => {
-            skip(tx, 3);
-            let reference_file = work.join("reference.wav");
-            let reference = if spec.resume && reference_file.is_file() {
-                skip(tx, 4);
-                log(tx, "resume: reusing the saved reference window");
-                reference_file
-            } else {
-                step(tx, 4, || {
-                    media::prepare_reference(path, &work, cfg.reference_sec)
-                })?
-            };
-            log(
-                tx,
-                format!(
-                    "reference (AUDIO_REFERENCE): {} ({:.0} s)",
-                    reference.display(),
-                    media::duration_secs(&reference)?
-                ),
-            );
-            let remote = step(tx, 5, || media::push_reference(cfg, &reference, &slug))?;
-            log(tx, format!("remote reference: {remote}"));
-            Some(remote)
+                skip(tx, 5);
+                log(tx, "reference: none (vibe-only)");
+                None
+            }
+            ReferencePlan::Source(url) => {
+                let reference_file = work.join("reference.wav");
+                let reference = if spec.resume && reference_file.is_file() {
+                    skip(tx, 3);
+                    skip(tx, 4);
+                    log(tx, "resume: reusing the saved reference window");
+                    reference_file
+                } else {
+                    let source = step(tx, 3, || media::download_audio(url, &work))?;
+                    log(tx, format!("source: {}", source.display()));
+                    step(tx, 4, || media::pick_reference(cfg, &source, &work))?
+                };
+                log(
+                    tx,
+                    format!(
+                        "reference (source window): {} ({:.0} s)",
+                        reference.display(),
+                        media::duration_secs(&reference)?
+                    ),
+                );
+                let remote = step(tx, 5, || media::push_reference(cfg, &reference, &slug))?;
+                log(tx, format!("remote reference: {remote}"));
+                Some(remote)
+            }
+            ReferencePlan::Local(path) => {
+                skip(tx, 3);
+                let reference_file = work.join("reference.wav");
+                let reference = if spec.resume && reference_file.is_file() {
+                    skip(tx, 4);
+                    log(tx, "resume: reusing the saved reference window");
+                    reference_file
+                } else {
+                    step(tx, 4, || {
+                        media::prepare_reference(path, &work, cfg.reference_sec)
+                    })?
+                };
+                log(
+                    tx,
+                    format!(
+                        "reference (AUDIO_REFERENCE): {} ({:.0} s)",
+                        reference.display(),
+                        media::duration_secs(&reference)?
+                    ),
+                );
+                let remote = step(tx, 5, || media::push_reference(cfg, &reference, &slug))?;
+                log(tx, format!("remote reference: {remote}"));
+                Some(remote)
+            }
         }
     };
 
@@ -780,20 +848,36 @@ fn run(
     // The audio server opens `reference_audio` as a path on the GPU host, so
     // the guide must be pushed like the source window; handing it the local
     // client path makes every draft fail with a server 500. The guide keeps
-    // its own remote name so it never overwrites the source reference.
+    // its own remote name so it never overwrites the source reference. The
+    // code backend renders locally, so it skips the push.
     let guide_str = match &guide {
-        Some(path) => {
+        Some(path) if !code => {
             let remote_guide = media::push_reference(cfg, path, &format!("{slug}-guide"))?;
             log(tx, format!("remote guide: {remote_guide}"));
             Some(remote_guide)
         }
-        None => None,
+        _ => None,
     };
     let drafts_result = step(tx, 6, || {
         // The timbre reference pushes ACE-Step past what fits next to the 4B,
         // so both the image model and the LLM go away before the audio stage.
         media::ssh_run(cfg, &cfg.sd_stop_cmd)?;
         media::ssh_run(cfg, &cfg.llm_stop_cmd)?;
+        if code {
+            let composed = composition
+                .as_ref()
+                .context("the code backend needs the stage 0 composition, but none was built")?;
+            let timbre = crate::compose::render::Timbre::for_prompt(vibe);
+            return code_audio_pool(CodePool {
+                cfg,
+                tx,
+                dir: &candidates_dir,
+                composition: &composed.composition,
+                timbre,
+                seed,
+                count: count as usize,
+            });
+        }
         media::ssh_run(cfg, &cfg.audio_start_cmd)?;
         clients::wait_audio(cfg, Duration::from_secs(180))?;
         audio_pool(AudioPool {
@@ -809,7 +893,9 @@ fn run(
     let (audio_scored, audio_patches, audio_rounds, audio_reason) = match drafts_result {
         Ok(pool) => pool,
         Err(err) => {
-            let _ = media::ssh_run(cfg, &cfg.audio_stop_cmd);
+            if !code {
+                let _ = media::ssh_run(cfg, &cfg.audio_stop_cmd);
+            }
             return Err(err);
         }
     };
@@ -893,11 +979,14 @@ fn run(
     });
     // The audio server stays loaded through the review: when it is cancelled,
     // stop the server the drafts stage started, or it keeps holding the GPU.
+    // The code backend started no server, so there is nothing to stop.
     let (selection, judge_summary) = match review {
         Ok(values) => values,
         Err(error) => {
-            log(tx, "stopping the audio server after the cancelled review");
-            let _ = media::ssh_run(cfg, &cfg.audio_stop_cmd);
+            if !code {
+                log(tx, "stopping the audio server after the cancelled review");
+                let _ = media::ssh_run(cfg, &cfg.audio_stop_cmd);
+            }
             return Err(error);
         }
     };
@@ -917,6 +1006,38 @@ fn run(
     );
 
     let final_result = step(tx, 8, || {
+        if code {
+            // The final take reuses the selected draft's mix, so the review
+            // hears what ships. Same vibe timbre as the drafts.
+            let composed = composition
+                .as_ref()
+                .context("the code backend needs the stage 0 composition, but none was built")?;
+            let mix = crate::compose::render::Mix::for_candidate(selection.audio);
+            let timbre = crate::compose::render::Timbre::for_prompt(vibe);
+            let pcm = crate::compose::render::render_long(
+                &composed.composition,
+                crate::compose::render::SAMPLE_RATE,
+                cfg.duration_sec,
+                mix,
+                timbre,
+            );
+            let take = work.join("take.wav");
+            std::fs::write(
+                &take,
+                crate::compose::render::write_wav(&pcm, crate::compose::render::SAMPLE_RATE),
+            )
+            .context("saving the take")?;
+            let bytes = std::fs::metadata(&take).map(|meta| meta.len()).unwrap_or(0);
+            log(
+                tx,
+                format!(
+                    "final take: {} ({:.1} MB, code render)",
+                    take.display(),
+                    bytes as f64 / 1e6
+                ),
+            );
+            return Ok(take);
+        }
         let bytes = clients::generate_audio(
             cfg,
             clients::AudioRequest {
@@ -940,12 +1061,14 @@ fn run(
         );
         Ok(take)
     });
-    let stopped = media::ssh_run(cfg, &cfg.audio_stop_cmd);
-    if let Err(err) = &stopped {
-        log(
-            tx,
-            format!("warning: the audio server is still up: {err:#}"),
-        );
+    if !code {
+        let stopped = media::ssh_run(cfg, &cfg.audio_stop_cmd);
+        if let Err(err) = &stopped {
+            log(
+                tx,
+                format!("warning: the audio server is still up: {err:#}"),
+            );
+        }
     }
     let take = final_result?;
 
@@ -1045,7 +1168,8 @@ fn run(
                 "file": final_image.display().to_string(),
             },
             "audio": {
-                "model": cfg.audio_model,
+                "backend": audio_backend_name(code),
+                "model": audio_model_label(cfg),
                 "prompt": &audio_prompt.positive,
                 "negative_prompt": &audio_prompt.negative,
                 "agents": audio_agents,
@@ -1064,10 +1188,10 @@ fn run(
                     "seed": selected_audio.seed,
                 },
                 "master": master,
-                "reference": reference_value(draft_reference(
-                    guide_str.as_deref(),
-                    remote.as_deref()
-                )),
+                "reference": audio_reference_value(
+                    code,
+                    draft_reference(guide_str.as_deref(), remote.as_deref()),
+                ),
                 "composition": composition
                     .as_ref()
                     .map(|run| run.meta.clone())
@@ -1390,36 +1514,43 @@ fn generate_drafts(round: AudioRound<'_>) -> Result<Vec<Scored>> {
             semantic_pass: None,
             semantic_defects: Vec::new(),
         };
-        match score::gated_draft_side(
-            &item.candidate.file,
+        score_draft_side(
+            round.tx,
+            &mut item,
             round.cfg.audio_draft_sec.max(10) as f64,
-        ) {
-            Ok((side, gates)) if gates.is_empty() => item.side = Some(side),
-            Ok((_, gates)) => {
-                let codes = gates
-                    .iter()
-                    .map(|gate| gate.code)
-                    .collect::<Vec<_>>()
-                    .join(",");
-                log(
-                    round.tx,
-                    format!(
-                        "warning: discarded {}: gate {codes}",
-                        item.candidate.file.display()
-                    ),
-                );
-            }
-            Err(error) => log(
-                round.tx,
-                format!(
-                    "warning: could not score {}: {error:#}",
-                    item.candidate.file.display()
-                ),
-            ),
-        }
+        );
         scored.push(item);
     }
     Ok(scored)
+}
+
+/// Scores one audio draft against the deterministic rubric. A gated or
+/// unscorable file only warns: the review still hears it, like the ACE path.
+fn score_draft_side(tx: &Sender<Msg>, item: &mut Scored, expected_sec: f64) {
+    match score::gated_draft_side(&item.candidate.file, expected_sec) {
+        Ok((side, gates)) if gates.is_empty() => item.side = Some(side),
+        Ok((_, gates)) => {
+            let codes = gates
+                .iter()
+                .map(|gate| gate.code)
+                .collect::<Vec<_>>()
+                .join(",");
+            log(
+                tx,
+                format!(
+                    "warning: discarded {}: gate {codes}",
+                    item.candidate.file.display()
+                ),
+            );
+        }
+        Err(error) => log(
+            tx,
+            format!(
+                "warning: could not score {}: {error:#}",
+                item.candidate.file.display()
+            ),
+        ),
+    }
 }
 
 /// Runs the vision gate over one freshly generated batch and records the
@@ -1771,6 +1902,81 @@ fn audio_pool(request: AudioPool<'_>) -> Result<(Vec<Scored>, Vec<retry::Applied
         };
     }
     Ok((pool, patches, rounds, reason))
+}
+
+struct CodePool<'a> {
+    cfg: &'a Config,
+    tx: &'a Sender<Msg>,
+    dir: &'a Path,
+    composition: &'a crate::compose::model::Composition,
+    timbre: crate::compose::render::Timbre,
+    seed: u32,
+    count: usize,
+}
+
+/// Renders the validated loop with the CPU synth, one mix preset per
+/// candidate. No server, no retry: the composition is valid by construction,
+/// so another render would only remix the same notes. Draft `index` and the
+/// final take share the candidate mix, so the review hears what ships.
+fn code_audio_pool(
+    request: CodePool<'_>,
+) -> Result<(Vec<Scored>, Vec<retry::Applied>, u32, String)> {
+    let CodePool {
+        cfg,
+        tx,
+        dir,
+        composition,
+        timbre,
+        seed,
+        count,
+    } = request;
+    use crate::compose::render;
+    let draft_sec = cfg.audio_draft_sec.max(10);
+    let mut scored = Vec::with_capacity(count);
+    for index in 0..count {
+        let candidate_seed = seed.wrapping_add(index as u32);
+        let preset = index % render::Mix::PRESET_COUNT;
+        let pcm = render::render_long(
+            composition,
+            render::SAMPLE_RATE,
+            draft_sec,
+            render::Mix::for_candidate(index),
+            timbre,
+        );
+        let path = dir.join(format!("audio-{:02}.wav", index + 1));
+        std::fs::write(&path, render::write_wav(&pcm, render::SAMPLE_RATE))
+            .context("saving a code audio draft")?;
+        let actual = media::duration_secs(&path)?;
+        log(
+            tx,
+            format!(
+                "audio draft {}: {} (seed {candidate_seed}, mix {preset}, {actual:.0} s)",
+                index + 1,
+                path.display(),
+            ),
+        );
+        let mut item = Scored {
+            candidate: Candidate {
+                file: path,
+                seed: candidate_seed,
+            },
+            side: None,
+            prompt: format!("code render, mix {preset}"),
+            negative: String::new(),
+            references: Vec::new(),
+            semantic_pass: None,
+            semantic_defects: Vec::new(),
+        };
+        score_draft_side(tx, &mut item, draft_sec as f64);
+        scored.push(item);
+    }
+    log_best(tx, "audio", &scored);
+    Ok((
+        scored,
+        Vec::new(),
+        0,
+        "the code backend renders the validated loop directly".to_string(),
+    ))
 }
 
 /// Compact text for the judge so it does not repeat what the rubric measured.

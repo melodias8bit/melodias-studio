@@ -1,5 +1,6 @@
 use super::builder;
 use super::model::*;
+use super::parse_compose_args;
 use super::render;
 use super::validate;
 
@@ -602,10 +603,20 @@ fn a_resolving_passing_tone_passes_an_unresolved_one_fails() {
 fn calm_prompts_waltz_and_driving_prompts_drive() {
     let calm = builder::template_for("haunted music box waltz", 16);
     assert_eq!((calm.meter.beats, calm.meter.beat_unit), (3, 4));
-    assert!(calm.tempo_bpm < 100);
+    assert!((76..=96).contains(&calm.tempo_bpm));
     let driving = builder::template_for("epic dungeon boss battle", 16);
     assert_eq!((driving.meter.beats, driving.meter.beat_unit), (4, 4));
-    assert!(driving.tempo_bpm >= 130);
+    assert!((120..=160).contains(&driving.tempo_bpm));
+    let bright = builder::template_for("sunny summer pop parade", 16);
+    assert_eq!((bright.meter.beats, bright.meter.beat_unit), (4, 4));
+    assert!(parse_key(&bright.key).is_some_and(|key| !key.minor));
+    assert!(parse_key(&driving.key).is_some_and(|key| key.minor));
+    let bright_waltz = builder::template_for("calm sunny lullaby", 16);
+    assert_eq!(
+        (bright_waltz.meter.beats, bright_waltz.meter.beat_unit),
+        (3, 4)
+    );
+    assert!(parse_key(&bright_waltz.key).is_some_and(|key| !key.minor));
 }
 
 #[test]
@@ -630,6 +641,11 @@ fn every_template_passes_validation() {
         "lullaby for a golem",
         "volcano ascent",
         "pixel tavern dance",
+        "sunny summer pop parade",
+        "uplifting festival anthem",
+        "cheerful wedding dance",
+        "midnight graveyard doom march",
+        "calm sunny lullaby",
     ];
     for bars in [8u32, 12, 16, 24, 32] {
         for prompt in prompts {
@@ -683,6 +699,305 @@ fn the_synth_is_deterministic() {
     let first = render::render_pcm(&comp, render::SAMPLE_RATE);
     let second = render::render_pcm(&comp, render::SAMPLE_RATE);
     assert_eq!(first, second);
+}
+
+#[test]
+fn the_long_render_covers_the_target_length() {
+    let comp = builder::template_for("pixel tavern dance", 16);
+    for target in [5u32, 60, 210] {
+        let pcm = render::render_long(
+            &comp,
+            render::SAMPLE_RATE,
+            target,
+            render::Mix::BALANCED,
+            render::Timbre::CHIPTUNE,
+        );
+        assert_eq!(pcm.len(), target as usize * render::SAMPLE_RATE as usize);
+        assert!(pcm.iter().any(|sample| *sample != 0));
+    }
+}
+
+#[test]
+fn the_long_render_is_deterministic() {
+    let comp = builder::template_for("pixel tavern dance", 16);
+    let timbre = render::Timbre::for_prompt("pixel tavern dance");
+    let first = render::render_long(
+        &comp,
+        render::SAMPLE_RATE,
+        60,
+        render::Mix::BALANCED,
+        timbre,
+    );
+    let second = render::render_long(
+        &comp,
+        render::SAMPLE_RATE,
+        60,
+        render::Mix::BALANCED,
+        timbre,
+    );
+    assert_eq!(first, second);
+}
+
+#[test]
+fn candidate_mixes_cycle_and_differ() {
+    let comp = builder::template_for("pixel tavern dance", 16);
+    let timbre = render::Timbre::for_prompt("pixel tavern dance");
+    assert_eq!(render::Mix::PRESET_COUNT, 4);
+    assert_eq!(
+        render::Mix::for_candidate(0),
+        render::Mix::for_candidate(render::Mix::PRESET_COUNT)
+    );
+    let base = render::render_long(
+        &comp,
+        render::SAMPLE_RATE,
+        30,
+        render::Mix::for_candidate(0),
+        timbre,
+    );
+    let other = render::render_long(
+        &comp,
+        render::SAMPLE_RATE,
+        30,
+        render::Mix::for_candidate(1),
+        timbre,
+    );
+    assert_eq!(base.len(), other.len());
+    assert_ne!(base, other);
+}
+
+#[test]
+fn vibe_timbres_are_deterministic_and_distinct() {
+    let calm = render::Timbre::for_prompt("quiet moss garden");
+    assert!(!calm.free);
+    assert_eq!(calm, render::Timbre::for_prompt("quiet moss garden"));
+    let driving = render::Timbre::for_prompt("epic dungeon boss battle");
+    let bright = render::Timbre::for_prompt("sunny summer pop parade");
+    assert_ne!(calm.bass, driving.bass);
+    assert_ne!(driving, bright);
+    assert_eq!(render::Timbre::CHIPTUNE.lead, render::LeadWave::Square);
+    let free = calm.free();
+    assert!(free.free);
+    assert_eq!(free.lead, calm.lead);
+    assert_eq!(free.bass, calm.bass);
+}
+
+#[test]
+fn free_rendering_differs_from_chip_but_stays_deterministic() {
+    let comp = builder::template_for("pixel tavern dance", 16);
+    let timbre = render::Timbre::for_prompt("pixel tavern dance");
+    let dry = render::render_long(
+        &comp,
+        render::SAMPLE_RATE,
+        30,
+        render::Mix::BALANCED,
+        timbre,
+    );
+    let free = render::render_long(
+        &comp,
+        render::SAMPLE_RATE,
+        30,
+        render::Mix::BALANCED,
+        timbre.free(),
+    );
+    assert_eq!(dry.len(), free.len());
+    assert_ne!(dry, free);
+    let again = render::render_long(
+        &comp,
+        render::SAMPLE_RATE,
+        30,
+        render::Mix::BALANCED,
+        timbre.free(),
+    );
+    assert_eq!(free, again);
+}
+
+#[test]
+fn different_vibes_render_different_songs() {
+    // The user-facing variety contract: two far-apart vibes must differ in
+    // character (mode, meter, tempo, timbre), not just in motif contour.
+    let epic = builder::template_for("epic 8bit battle theme", 16);
+    let lofi = builder::template_for("lofi chill study music", 16);
+    let pop = builder::template_for("sunny summer pop parade", 16);
+    assert!(parse_key(&epic.key).is_some_and(|key| key.minor));
+    assert!(parse_key(&lofi.key).is_some_and(|key| key.minor));
+    assert!(parse_key(&pop.key).is_some_and(|key| !key.minor));
+    assert_eq!((epic.meter.beats, epic.meter.beat_unit), (4, 4));
+    assert_eq!((lofi.meter.beats, lofi.meter.beat_unit), (3, 4));
+    assert_ne!(epic.chords, pop.chords);
+    for (vibe, comp) in [
+        ("epic 8bit battle theme", &epic),
+        ("lofi chill study music", &lofi),
+        ("sunny summer pop parade", &pop),
+    ] {
+        let pcm = render::render_long(
+            comp,
+            render::SAMPLE_RATE,
+            30,
+            render::Mix::BALANCED,
+            render::Timbre::for_prompt(vibe),
+        );
+        assert_eq!(pcm.len(), 30 * render::SAMPLE_RATE as usize);
+    }
+    let render = |vibe: &str, comp: &Composition| {
+        render::render_long(
+            comp,
+            render::SAMPLE_RATE,
+            30,
+            render::Mix::BALANCED,
+            render::Timbre::for_prompt(vibe),
+        )
+    };
+    assert_ne!(
+        render("epic 8bit battle theme", &epic),
+        render("lofi chill study music", &lofi)
+    );
+    assert_ne!(
+        render("epic 8bit battle theme", &epic),
+        render("sunny summer pop parade", &pop)
+    );
+}
+
+#[test]
+fn a_custom_mix_changes_the_balance() {
+    let comp = builder::template_for("pixel tavern dance", 16);
+    let plain = render::render_pcm(&comp, render::SAMPLE_RATE);
+    let lead_only = render::render_pcm_with_mix(
+        &comp,
+        render::SAMPLE_RATE,
+        render::Mix {
+            lead: 1.0,
+            bass: 0.0,
+            drums: 0.0,
+        },
+    );
+    assert_eq!(plain.len(), lead_only.len());
+    assert_ne!(plain, lead_only);
+}
+
+#[test]
+#[ignore = "needs ffmpeg and ffprobe on PATH"]
+fn a_code_song_renders_drafts_and_a_mastered_mp3() {
+    // What `melodias compose --song` (and `make code-audio`) writes: four
+    // full-length mix drafts plus the selected mix mastered to MP3, both in
+    // chiptune and in free rendering.
+    for (suffix, free) in [("song", false), ("free", true)] {
+        let dir =
+            std::env::temp_dir().join(format!("melodias-code-{suffix}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let comp = builder::template_for("pixel tavern dance", 16);
+        let report = validate::validate(&comp);
+        assert!(report.is_clean());
+        let cfg = crate::config::Config::from_env();
+        super::write_song(super::SongRequest {
+            cfg: &cfg,
+            dir: &dir,
+            composition: &comp,
+            report: &report,
+            mode: "template",
+            sec: 60,
+            preset: 1,
+            free,
+        })
+        .unwrap();
+        for name in [
+            "composition.json",
+            "composition.mid",
+            "draft-01.wav",
+            "draft-02.wav",
+            "draft-03.wav",
+            "draft-04.wav",
+            "take.wav",
+            "master.wav",
+            "audio.mp3",
+            "meta.json",
+            "work/validation.json",
+        ] {
+            assert!(dir.join(name).is_file(), "{name} is missing");
+        }
+        let meta: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("meta.json")).unwrap()).unwrap();
+        assert_eq!(meta["backend"], "code");
+        assert_eq!(meta["song"], true);
+        assert_eq!(meta["sec"], 60);
+        assert_eq!(meta["mix"], 2);
+        assert_eq!(meta["free"], free);
+        assert_eq!(meta["files"]["drafts"].as_array().unwrap().len(), 4);
+        let secs = crate::media::duration_secs(&dir.join("audio.mp3")).unwrap();
+        assert!((secs - 60.0).abs() < 1.0, "mastered song is {secs:.2} s");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+fn compose_args(flags: &[&str]) -> Vec<String> {
+    flags.iter().map(|flag| flag.to_string()).collect()
+}
+
+#[test]
+fn compose_flags_default_to_a_short_loop() {
+    let parsed = parse_compose_args(&compose_args(&["haunted music box waltz"])).unwrap();
+    assert_eq!(parsed.prompt.as_deref(), Some("haunted music box waltz"));
+    assert_eq!(parsed.bars, 16);
+    assert!(!parsed.song);
+    assert_eq!(parsed.sec, None);
+    assert_eq!(parsed.mix, 0);
+    assert!(!parsed.free);
+    assert_eq!(parsed.from, None);
+    assert_eq!(parsed.out, None);
+}
+
+#[test]
+fn compose_song_flags_parse() {
+    let parsed = parse_compose_args(&compose_args(&[
+        "epic battle",
+        "--song",
+        "--sec",
+        "60",
+        "--mix",
+        "2",
+        "--bars",
+        "8",
+        "--out",
+        "/tmp/song",
+    ]))
+    .unwrap();
+    assert!(parsed.song);
+    assert_eq!(parsed.sec, Some(60));
+    assert_eq!(parsed.mix, 2);
+    assert_eq!(parsed.bars, 8);
+    assert_eq!(parsed.out.as_deref(), Some("/tmp/song"));
+}
+
+#[test]
+fn compose_free_flag_needs_a_song() {
+    let parsed = parse_compose_args(&compose_args(&["epic battle", "--song", "--free"])).unwrap();
+    assert!(parsed.song);
+    assert!(parsed.free);
+    let error = format!(
+        "{:#}",
+        parse_compose_args(&compose_args(&["epic battle", "--free"])).unwrap_err()
+    );
+    assert!(error.contains("--free needs --song"), "{error}");
+}
+
+#[test]
+fn compose_flags_reject_bad_values() {
+    for flags in [
+        vec!["--song", "--sec"],
+        vec!["--sec", "ten"],
+        vec!["--mix", "-1"],
+        vec!["--bars", "x"],
+        vec!["--unknown"],
+        vec!["one", "two"],
+    ] {
+        let error = format!(
+            "{:#}",
+            parse_compose_args(&compose_args(&flags)).unwrap_err()
+        );
+        assert!(
+            error.contains("usage: melodias compose") || error.contains("invalid"),
+            "{flags:?}: {error}"
+        );
+    }
 }
 
 #[test]

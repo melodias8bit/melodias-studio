@@ -18,6 +18,9 @@ pub struct Config {
     pub out_dir: PathBuf,
     /// SQLite file behind `melodias history`.
     pub db_path: PathBuf,
+    /// `ace` (default) renders audio with the ACE-Step server; `code`
+    /// renders the validated symbolic loop with the CPU synth, no GPU.
+    pub audio_backend: String,
     /// Optional lifecycle commands run over SSH between GPU stages.
     pub llm_start_cmd: String,
     pub llm_stop_cmd: String,
@@ -106,6 +109,7 @@ impl Config {
         Self {
             audio_url: pick(env("AUDIO_URL"), file.audio_url, "http://ai.local:8090"),
             audio_model: pick(env("AUDIO_MODEL"), file.audio_model, "ace-step"),
+            audio_backend: pick(env("AUDIO_BACKEND"), file.audio_backend, "ace"),
             sd_url: pick(env("SD_URL"), file.sd_url, "http://ai.local:1234"),
             llm_url: pick(env("LLM_URL"), file.llm_url, "http://ai.local:8080"),
             llm_model: pick(env("LLM_MODEL"), file.llm_model, "local"),
@@ -278,6 +282,12 @@ impl Config {
     pub fn default_db_path() -> PathBuf {
         Self::config_path().with_file_name("history.db")
     }
+
+    /// Code synth backend: the run renders the validated symbolic loop with
+    /// the CPU synth instead of ACE-Step. No audio server, no reference push.
+    pub fn code_audio(&self) -> bool {
+        self.audio_backend.trim().eq_ignore_ascii_case("code")
+    }
 }
 
 fn parse_bool(value: &str) -> bool {
@@ -320,6 +330,7 @@ struct FileConfig {
     remote_ref_dir: Option<String>,
     out_dir: Option<PathBuf>,
     db_path: Option<PathBuf>,
+    audio_backend: Option<String>,
     llm_start_cmd: Option<String>,
     llm_stop_cmd: Option<String>,
     sd_start_cmd: Option<String>,

@@ -96,6 +96,17 @@ fn calm_words_and_scenes_cover_the_known_vocabulary() {
 }
 
 #[test]
+fn bright_words_switch_the_template_to_major() {
+    assert!(bright_words().contains(&"sun"));
+    assert!(bright_words().contains(&"pop"));
+    assert!(is_bright("sunny summer pop parade"));
+    assert!(is_bright("uplifting festival anthem"));
+    assert!(!is_bright("epic dungeon boss battle"));
+    assert!(!is_bright("quiet moss garden"));
+    assert!(!is_bright("haunted music box waltz"));
+}
+
+#[test]
 fn shorts_config_parses_with_sane_defaults() {
     let shorts = shorts();
     assert!(shorts.caption.contains("{{title}}"));

@@ -421,3 +421,72 @@ fn the_pipeline_has_no_template_fallback() {
     assert!(!work.join("composition.json").exists());
     let _ = std::fs::remove_dir_all(&work);
 }
+
+#[test]
+fn the_audio_backend_accepts_ace_and_code() {
+    let mut cfg = Config::from_env();
+    cfg.audio_backend = "ace".to_string();
+    assert!(!check_audio_backend(&cfg).unwrap());
+    cfg.audio_backend = "ACE".to_string();
+    assert!(!check_audio_backend(&cfg).unwrap());
+    cfg.audio_backend = "code".to_string();
+    assert!(check_audio_backend(&cfg).unwrap());
+    assert!(cfg.code_audio());
+    cfg.audio_backend = "ace-step".to_string();
+    let error = format!("{:#}", check_audio_backend(&cfg).unwrap_err());
+    assert!(error.contains("AUDIO_BACKEND"));
+}
+
+#[test]
+fn the_code_backend_labels_its_audio_honestly() {
+    let mut cfg = Config::from_env();
+    cfg.audio_model = "ace-step".to_string();
+    cfg.audio_backend = "ace".to_string();
+    assert_eq!(audio_backend_name(false), "ace");
+    assert_eq!(audio_model_label(&cfg), "ace-step");
+    assert_eq!(
+        audio_reference_value(false, Some("/models/ref/x.wav")),
+        "/models/ref/x.wav"
+    );
+    assert_eq!(audio_reference_value(false, None), "none");
+    cfg.audio_backend = "code".to_string();
+    assert_eq!(audio_backend_name(true), "code");
+    assert_eq!(audio_model_label(&cfg), "code-synth");
+    assert_eq!(
+        audio_reference_value(true, Some("/models/ref/x.wav")),
+        "code"
+    );
+}
+
+#[test]
+#[ignore = "needs ffmpeg and ffprobe on PATH"]
+fn the_code_pool_renders_scorable_drafts() {
+    use std::sync::mpsc::channel;
+    let root = std::env::temp_dir().join(format!("melodias-code-pool-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("candidates");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (tx, _rx) = channel();
+    let comp = crate::compose::builder::template_for("epic 8bit battle theme", 16);
+    let mut cfg = Config::from_env();
+    cfg.audio_draft_sec = 30;
+    let (pool, patches, rounds, reason) = code_audio_pool(CodePool {
+        cfg: &cfg,
+        tx: &tx,
+        dir: &dir,
+        composition: &comp,
+        timbre: crate::compose::render::Timbre::for_prompt("epic 8bit battle theme"),
+        seed: 7,
+        count: 3,
+    })
+    .unwrap();
+    assert_eq!(pool.len(), 3);
+    assert!(patches.is_empty());
+    assert_eq!(rounds, 0);
+    assert!(reason.contains("code backend"), "{reason}");
+    assert!(
+        pool.iter().all(|item| item.side.is_some()),
+        "a code draft failed to score"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
