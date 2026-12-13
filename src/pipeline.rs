@@ -35,14 +35,17 @@ pub enum State {
 }
 
 /// What the caller asked for before the reference is resolved: a vibe, an
-/// optional source URL, whether a reference may be used at all, and whether
-/// saved stage outputs in the run directory may be reused (`--resume`).
+/// optional source URL, whether a reference may be used at all, whether saved
+/// stage outputs in the run directory may be reused (`--resume`), and whether
+/// only the soundtrack is regenerated (`--audio-only`, reusing the thumbnail
+/// and video of the existing run in the same directory).
 #[derive(Clone, Debug)]
 pub struct RunSpec {
     pub url: Option<String>,
     pub vibe: String,
     pub reference: bool,
     pub resume: bool,
+    pub audio_only: bool,
 }
 
 /// `AUDIO_BACKEND` names the audio engine: `ace` (default, ACE-Step on the
@@ -467,10 +470,26 @@ fn run(
     let clock = Instant::now();
     let plan = reference_plan(cfg, spec);
     let code = check_audio_backend(cfg)?;
+    let audio_only = spec.audio_only;
     if code {
         log(
             tx,
             "audio backend: code (CPU synth, no audio server)".to_string(),
+        );
+    }
+    if audio_only {
+        for name in ["thumbnail.png", "video.mp4"] {
+            if !root.join(name).is_file() {
+                anyhow::bail!(
+                    "audio-only needs an existing run in {} with thumbnail.png and video.mp4; run the full pipeline first",
+                    root.display()
+                );
+            }
+        }
+        log(
+            tx,
+            "audio-only: reusing thumbnail.png and video.mp4, regenerating only the audio"
+                .to_string(),
         );
     }
 
@@ -515,7 +534,9 @@ fn run(
         }
     };
     media::preflight(cfg, tools)?;
-    video::preflight(cfg, vibe)?;
+    if !audio_only {
+        video::preflight(cfg, vibe)?;
+    }
 
     let image_references =
         match references::images(&cfg.image_references, vibe, &cfg.image_reference_concept) {
@@ -631,11 +652,16 @@ fn run(
     let youtube = youtube::compose(vibe, youtube_draft.as_ref(), &youtube_models);
     log(tx, format!("image prompt: {}", image_prompt.positive));
 
-    // Free the LLM, then bring up the image server.
+    // Free the LLM, then bring up the image server. Audio-only runs keep
+    // the image server down: the thumbnail is reused, so only the LLM needs
+    // releasing before the audio stage takes the GPU.
     step(tx, 1, || {
         media::ssh_run(cfg, &cfg.llm_stop_cmd)?;
-        media::ssh_run(cfg, &cfg.sd_start_cmd)?;
-        clients::wait_sd(cfg, Duration::from_secs(180))
+        if !audio_only {
+            media::ssh_run(cfg, &cfg.sd_start_cmd)?;
+            clients::wait_sd(cfg, Duration::from_secs(180))?;
+        }
+        Ok(())
     })?;
 
     let image_started = std::time::Instant::now();
@@ -644,9 +670,18 @@ fn run(
     } else {
         None
     };
-    let (image_scored, image_patches, image_rounds, image_reason) = if let Some(mut scored) =
-        resumed_images
-    {
+    let (image_scored, image_patches, image_rounds, image_reason) = if audio_only {
+        skip(tx, 2);
+        let reused = reused_thumbnail(&root)?;
+        log(
+            tx,
+            format!(
+                "image pool: reusing {} (audio-only)",
+                reused.candidate.file.display()
+            ),
+        );
+        (vec![reused], Vec::new(), 0, "reused".to_string())
+    } else if let Some(mut scored) = resumed_images {
         // Pools saved before the semantic gate have no result stored. Assess
         // them once instead of silently bypassing the gate. A resumed pool
         // with no passing candidate is not reused: regenerate it while the
@@ -1092,7 +1127,9 @@ fn run(
         let final_audio = root.join("audio.mp3");
         std::fs::copy(&mp3, &final_audio)?;
         let final_image = root.join("thumbnail.png");
-        std::fs::copy(&selected_image.file, &final_image)?;
+        if selected_image.file != final_image {
+            std::fs::copy(&selected_image.file, &final_image)?;
+        }
         Ok((final_audio, final_image))
     })?;
 
@@ -1101,9 +1138,13 @@ fn run(
             file: video,
             renderer,
             preset,
-        } = video::render(cfg, vibe, &final_image, &final_audio, &root, &mut |line| {
-            log(tx, line)
-        })?;
+        } = if audio_only {
+            reuse_saved_video(cfg, &root, vibe, tx)?
+        } else {
+            video::render(cfg, vibe, &final_image, &final_audio, &root, &mut |line| {
+                log(tx, line)
+            })?
+        };
         let megabytes = std::fs::metadata(&video)
             .map(|meta| meta.len())
             .unwrap_or(0) as f64
@@ -1156,6 +1197,7 @@ fn run(
             "slug": slug,
             "source_url": source_url_value(&plan),
             "vibe": vibe,
+            "audio_only": audio_only,
             "prompts": prompts::prompt_versions_json(),
             "image_prompt": &image_prompt.positive,
             "seed": selected_audio.seed,
@@ -2233,6 +2275,93 @@ fn write_compose_guide(work: &Path, comp: &crate::compose::model::Composition) -
 /// source window (or nothing for a vibe-only run) plays as before.
 fn draft_reference<'a>(guide: Option<&'a str>, remote: Option<&'a str>) -> Option<&'a str> {
     guide.or(remote)
+}
+
+/// Audio-only runs skip the image pool and review the new audio drafts
+/// against the thumbnail of the existing run in the same directory. The
+/// prompt details ride along from the previous `meta.json` so the record
+/// keeps its shape; scoring is skipped (side `None`) because no new pixels
+/// were generated.
+fn reused_thumbnail(root: &Path) -> Result<Scored> {
+    let file = root.join("thumbnail.png");
+    let saved: serde_json::Value = std::fs::read_to_string(root.join("meta.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let selected = saved["image"]["selected"].as_u64().unwrap_or(1) as usize;
+    let entry = saved["image"]["candidates"]
+        .as_array()
+        .and_then(|candidates| candidates.get(selected.saturating_sub(1)));
+    Ok(Scored {
+        candidate: Candidate {
+            file,
+            seed: entry.and_then(|value| value["seed"].as_u64()).unwrap_or(0) as u32,
+        },
+        side: None,
+        prompt: entry
+            .and_then(|value| value["prompt"].as_str())
+            .unwrap_or_default()
+            .to_string(),
+        negative: entry
+            .and_then(|value| value["negative_prompt"].as_str())
+            .unwrap_or_default()
+            .to_string(),
+        references: entry
+            .and_then(|value| value["references"].as_array())
+            .map(|list| {
+                list.iter()
+                    .filter_map(|value| value.as_str())
+                    .map(PathBuf::from)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        semantic_pass: entry
+            .and_then(|value| value.get("semantic_pass"))
+            .and_then(serde_json::Value::as_bool),
+        semantic_defects: entry
+            .and_then(|value| value["semantic_defects"].as_array())
+            .map(|list| {
+                list.iter()
+                    .filter_map(|value| value.as_str())
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    })
+}
+
+/// Audio-only runs keep the video file of the existing run in the same
+/// directory and regenerate only the soundtrack. The preset is recomputed
+/// deterministically so `meta.json` keeps its shape; the file itself and its
+/// original renderer label are untouched.
+fn reuse_saved_video(
+    cfg: &Config,
+    root: &Path,
+    vibe: &str,
+    tx: &Sender<Msg>,
+) -> Result<video::Rendered> {
+    let file = root.join("video.mp4");
+    let saved: serde_json::Value = std::fs::read_to_string(root.join("meta.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let renderer = match saved
+        .pointer("/video/renderer")
+        .and_then(|value| value.as_str())
+    {
+        Some("ffmpeg") => "ffmpeg",
+        _ => "remotion",
+    };
+    let preset = assembly::choose(vibe, &cfg.assembly_preset, &cfg.video_particles)?;
+    log(
+        tx,
+        format!("video: reusing {} (audio-only)", file.display()),
+    );
+    Ok(video::Rendered {
+        file,
+        renderer,
+        preset,
+    })
 }
 
 /// `meta.json` audio.agents: the per-agent texts. The pipeline aborts when

@@ -38,6 +38,22 @@ fn no_reference_marks_a_vibe_only_run() {
 }
 
 #[test]
+fn audio_only_marks_a_soundtrack_only_run() {
+    let spec = parse_headless_args(&args(&["epic 8-bit finale", "--audio-only"])).unwrap();
+    assert!(spec.audio_only);
+    let fresh = parse_headless_args(&args(&["epic 8-bit finale"])).unwrap();
+    assert!(!fresh.audio_only);
+    let referenced = parse_headless_args(&args(&[
+        "https://youtu.be/x",
+        "epic 8-bit finale",
+        "--audio-only",
+    ]))
+    .unwrap();
+    assert!(referenced.audio_only);
+    assert_eq!(referenced.url.as_deref(), Some("https://youtu.be/x"));
+}
+
+#[test]
 fn resume_marks_a_reuse_run() {
     let spec = parse_headless_args(&args(&[
         "https://youtu.be/x",

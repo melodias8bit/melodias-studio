@@ -39,12 +39,13 @@ custom domain is added, update the canonical and Open Graph URLs in
 
 - Gallery: `docs/assets/tui-review.png` (regenerate with
   `DUMP_TUI_HTML_DIR=... cargo test draws_without_leaving_the_terminal`) feeds
-  the TUI tab, while the creations component reads the 32 pool stills
-  (`docs/assets/gallery-*.webp`, winners and losers from six runs, 960 px
+  the TUI tab, while the creations component reads the 41 pool stills
+  (`docs/assets/gallery-*.webp`, winners and losers from seven runs, 960 px
   WebP): `gallery-battle-01..06` (winner 01), `gallery-finale-01..06`
   (winner 04), `gallery-artcore-01` (single take), `gallery-violin-01..04`
-  (winner 04), `gallery-kawaii-01..09` (winner 04) and
-  `gallery-village-01..06` (winner 04). The component filters by
+  (winner 04), `gallery-kawaii-01..09` (winner 04),
+  `gallery-village-01..06` (winner 04), `gallery-dungeon-01..06`
+  (winner 06) and `gallery-scarlet-01..03` (winner 01). The component filters by
   run, toggles winners only and opens a lightbox, so it scales past hundreds
   of stills without endless scroll. Regenerate one pool with:
   `ffmpeg -y -i output/<slug>/candidates/image-NN.png -vf scale=960:-2

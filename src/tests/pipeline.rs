@@ -249,6 +249,7 @@ fn spec(url: Option<&str>, reference: bool) -> RunSpec {
         vibe: "epic 8-bit finale".to_string(),
         reference,
         resume: false,
+        audio_only: false,
     }
 }
 

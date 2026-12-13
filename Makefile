@@ -19,7 +19,7 @@ help:
 	  'melodias-studio' \
 	  '' \
 	  '  make run                             TUI' \
-	  '  make generate VIBE="..." [URL=...]  headless pipeline, log in output/' \
+	  '  make generate VIBE="..." [URL=...] [NO_REFERENCE=1] [AUDIO_ONLY=1]  headless pipeline, log in output/' \
 	  '  make install                         builds and installs ~/.local/bin/melodias' \
 	  '  make image DIR=output/<slug>         regenerate the thumbnail of a finished run' \
 	  '  make judge DIR=output/<slug>         review a finished run with the judge' \
@@ -59,9 +59,9 @@ generate:
 	@$(CARGO) build --release
 	@log="$(LOG_DIR)/run-$$(date +%Y%m%d-%H%M%S).log"; \
 	  if [ -n "$(URL)" ]; then \
-	    MELODIAS_LOG="$$log" $(BIN) "$(URL)" "$(VIBE)"; \
+	    MELODIAS_LOG="$$log" $(BIN) "$(URL)" "$(VIBE)" $(if $(filter 1,$(NO_REFERENCE)),--no-reference) $(if $(filter 1,$(AUDIO_ONLY)),--audio-only); \
 	  else \
-	    MELODIAS_LOG="$$log" $(BIN) "$(VIBE)" $(if $(filter 1,$(NO_REFERENCE)),--no-reference); \
+	    MELODIAS_LOG="$$log" $(BIN) "$(VIBE)" $(if $(filter 1,$(NO_REFERENCE)),--no-reference) $(if $(filter 1,$(AUDIO_ONLY)),--audio-only); \
 	  fi
 
 build:
