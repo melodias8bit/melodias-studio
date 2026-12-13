@@ -1219,6 +1219,23 @@ fn realization_plays_root_bass_and_varied_motif() {
 }
 
 #[test]
+fn realization_rejects_a_zero_bar_section() {
+    let mut harmony = harmony_16();
+    harmony.sections[2].bar_count = 0;
+    let error = format!("{:#}", builder::realize_harmony(&harmony).unwrap_err());
+    assert!(error.contains("zero bars"), "{error}");
+}
+
+#[test]
+fn realization_rejects_a_section_shorter_than_its_closing() {
+    let mut harmony = harmony_16();
+    harmony.sections[0].bar_count = 1;
+    harmony.sections[0].cadence = Some(Cadence::Authentic);
+    let error = format!("{:#}", builder::realize_harmony(&harmony).unwrap_err());
+    assert!(error.contains("too short"), "{error}");
+}
+
+#[test]
 fn realization_rejects_a_bad_key() {
     let mut harmony = harmony_16();
     harmony.key = "Hm".to_string();

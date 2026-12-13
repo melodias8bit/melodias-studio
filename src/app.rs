@@ -300,6 +300,7 @@ impl App {
 /// The TUI equivalent of the headless parser: an empty URL is allowed, and
 /// `no_reference` mirrors `--no-reference` so `AUDIO_REFERENCE` cannot silently
 /// turn an empty URL back into a referenced run. `resume` mirrors `--resume`.
+/// The TUI always runs the full pipeline; `--audio-only` stays headless-only.
 fn run_spec(
     url: &str,
     vibe: &str,
@@ -323,6 +324,7 @@ fn run_spec(
         vibe: vibe.to_string(),
         reference: !no_reference,
         resume,
+        audio_only: false,
     })
 }
 

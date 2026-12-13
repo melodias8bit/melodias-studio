@@ -30,7 +30,7 @@ use crossterm::style::Stylize;
 
 use pipeline::{Msg, State};
 
-const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe> [--resume] (headless, with a timbre reference)\n       melodias <vibe> [--no-reference] [--resume] (headless, vibe-only)\n       melodias --headless <vibe> [--no-reference] (headless, even for a command word)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
+const USAGE: &str = "usage: melodias                 (TUI)\n       melodias <url> <vibe> [--resume] [--audio-only] (headless, with a timbre reference)\n       melodias <vibe> [--no-reference] [--resume] [--audio-only] (headless, vibe-only)\n       melodias --headless <vibe> [--no-reference] [--audio-only] (headless, even for a command word)\n       melodias image <dir>      (regenerate the thumbnail of a run)\n       melodias judge <dir>      (review a finished run with the judge)\n       melodias score <dir>      (score a finished run, no GPU)\n       melodias youtube <dir>    (YouTube copy for a finished run, no GPU)\n       melodias history [view]   (runs, findings or trend, from the local database)
        melodias backfill [dir]   (score finished runs into the history database)\n       melodias dashboard        (local read-only charts over the database)
        melodias export <runs-csv> <out-dir> (static overview from history CSV, no server)\n       melodias render <dir>     (produced video with Remotion)\n       melodias video <dir>      (fast video with ffmpeg)\n       melodias short <dir>      (vertical cut + captions with ffmpeg)
        melodias compose <prompt> [--bars 16] [--song --sec 210 --mix 0 --free] (loop or full song, no GPU)
@@ -130,12 +130,15 @@ fn looks_like_url(value: &str) -> bool {
 /// Parses the headless forms: `<url> <vibe>`, `<vibe>` and `<vibe>
 /// --no-reference`. `--headless` forces this parser and `--` ends the options,
 /// so a vibe may start with a dash. `--resume` reuses the saved stage outputs
-/// of a dead run in the same output directory. A single URL is rejected
+/// of a dead run in the same output directory. `--audio-only` regenerates only
+/// the soundtrack of an existing run, reusing its thumbnail and video instead
+/// of running the image pool and the video render. A single URL is rejected
 /// instead of being used as a vibe, and the first of two positionals must
 /// look like a URL.
 fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
     let mut reference = true;
     let mut resume = false;
+    let mut audio_only = false;
     let mut end_of_options = false;
     let mut positional: Vec<&str> = Vec::new();
     for arg in args {
@@ -147,6 +150,8 @@ fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
             reference = false;
         } else if !end_of_options && arg == "--resume" {
             resume = true;
+        } else if !end_of_options && arg == "--audio-only" {
+            audio_only = true;
         } else if !end_of_options && arg.starts_with('-') {
             return Err(format!("unknown option: {arg}"));
         } else {
@@ -181,6 +186,7 @@ fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
             vibe: vibe.to_string(),
             reference,
             resume,
+            audio_only,
         });
     }
     if looks_like_url(vibe) {
@@ -191,6 +197,7 @@ fn parse_headless_args(args: &[String]) -> Result<pipeline::RunSpec, String> {
         vibe: vibe.to_string(),
         reference,
         resume,
+        audio_only,
     })
 }
 

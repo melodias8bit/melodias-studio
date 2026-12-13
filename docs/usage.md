@@ -39,6 +39,14 @@ melodias 'epic 8-bit orchestral finale' --no-reference
 
 `--no-reference` makes the intent explicit and overrides a configured `AUDIO_REFERENCE`. Combining it with a URL is a usage error, and a single argument that looks like a URL (`https://`, any scheme, `www.`, `youtu.be/` or `youtube.com/`) is rejected instead of being used as a vibe. The first of two arguments must also look like a URL, so `melodias epic finale` without quotes is rejected with a hint to quote the multi-word vibe.
 
+`--audio-only` regenerates only the soundtrack of an existing run in the same output directory. The image pool and the video render report `skipped`: the thumbnail and `video.mp4` must already exist from a full run, the new audio drafts are reviewed against the reused thumbnail, and `meta.json` records `"audio_only": true`. It combines with a URL, `--no-reference` and `--resume` like a normal run:
+
+```bash
+melodias 'dark driving EDM yandere anthem, scarlet rose obsession' --no-reference --audio-only
+# or
+make generate VIBE='...' NO_REFERENCE=1 AUDIO_ONLY=1
+```
+
 Without the flag, a URL runs the download path only when `AUDIO_REFERENCE` is empty. When both are set, `AUDIO_REFERENCE` wins, the log warns that the URL was ignored, and `meta.json` records `"source_url": null` because no source was downloaded. In every mode the pushed composition guide wins over the remote reference for the drafts (`guide.or(remote)` in `src/pipeline.rs`): the symbolic score owns the composition, the remote window only conditions the final take.
 
 A subcommand word can also be a vibe. Prefix the run with `--headless`, or put `--` before the vibe, so `melodias score` stays the scoring command while `melodias --headless score` generates a track from the vibe `score`. The same `--` lets a vibe start with a dash: `melodias -- '-epic drone'`.
@@ -296,7 +304,7 @@ Without `--seed` the seed is the vibe hash, so the same vibe paints the same pix
 | --- | --- |
 | `make run` | Opens the TUI |
 | `make install` / `make uninstall` | Installs or removes `~/.local/bin/melodias` |
-| `make generate VIBE='...' [URL='...']` | Runs headless and writes `output/run-<timestamp>.log` |
+| `make generate VIBE='...' [URL='...'] [NO_REFERENCE=1] [AUDIO_ONLY=1]` | Runs headless and writes `output/run-<timestamp>.log` |
 | `make image DIR=output/<slug>` | Regenerates the thumbnail of a finished run |
 | `make score DIR=output/<slug>` | Scores a finished run, no GPU |
 | `make judge DIR=output/<slug>` | Reviews a finished run with the judge |
@@ -315,7 +323,7 @@ Without `--seed` the seed is the vibe hash, so the same vibe paints the same pix
 | `make status` | Service state on the host over SSH |
 | `make deploy` | Copies `deploy/` to the host and fixes permissions |
 
-`make generate` builds the release binary first, so the run does not pay debug overhead. With no `URL` it runs vibe-only; `NO_REFERENCE=1` passes `--no-reference` explicitly, and a configured `AUDIO_REFERENCE` would otherwise be used. `NO_REFERENCE=1` with a non-empty `URL` is rejected, matching the CLI.
+`make generate` builds the release binary first, so the run does not pay debug overhead. With no `URL` it runs vibe-only; `NO_REFERENCE=1` passes `--no-reference` explicitly, and a configured `AUDIO_REFERENCE` would otherwise be used. `NO_REFERENCE=1` with a non-empty `URL` is rejected, matching the CLI. `AUDIO_ONLY=1` passes `--audio-only` and needs a finished run in the same output directory; the thumbnail and video are reused while the audio is regenerated.
 
 ## Output
 

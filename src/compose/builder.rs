@@ -1356,6 +1356,13 @@ pub fn realize_harmony(harmony: &Harmony) -> anyhow::Result<Composition> {
         );
     }
     for section in &harmony.sections {
+        if section.bar_count == 0 {
+            anyhow::bail!(
+                "section {:?} has zero bars; split all {} bars into 4-bar sections",
+                section.name,
+                harmony.total_bars
+            );
+        }
         if section.start_bar + section.bar_count > harmony.total_bars {
             anyhow::bail!(
                 "section {:?} runs past total_bars {}",
@@ -1399,11 +1406,16 @@ pub fn realize_harmony(harmony: &Harmony) -> anyhow::Result<Composition> {
         })?;
         let closing = closing_for(key, cadence);
         let last = section.start_bar + section.bar_count;
+        let close_start = last.checked_sub(closing.len() as u32).ok_or_else(|| {
+            anyhow::anyhow!(
+                "section {:?} has {} bars, too short for its {:?} closing",
+                section.name,
+                section.bar_count,
+                cadence
+            )
+        })?;
         for (offset, (root, quality)) in closing.iter().enumerate() {
-            by_bar.insert(
-                last - closing.len() as u32 + offset as u32,
-                (*root, *quality),
-            );
+            by_bar.insert(close_start + offset as u32, (*root, *quality));
         }
     }
     let mut chords: Vec<Chord> = Vec::with_capacity(harmony.total_bars as usize);
